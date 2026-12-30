@@ -45,7 +45,7 @@ func _initialize() -> void:
 	await process_frame
 	main.set_language("ru")
 	main.hud.show_mode(false)
-	check(main.hud._first.atr(main.hud._first.text) == "Ехать одному", "русский: английский не подставляется как запасной")
+	check(main.hud._first.atr(main.hud._first.text) == "Кампания", "русский: английский не подставляется как запасной")
 	main.set_language("en")
 	main.hud.show_seats([["Вы", "McLaren W1", true], ["Друг", "ещё не подключился", null]], "")
 	main.hud.show_results([["1", "Комета", "McLaren W1", "едет", "", false]])

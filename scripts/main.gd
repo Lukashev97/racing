@@ -3,7 +3,13 @@ extends Node3D
 ## Каждый игрок сам считает свою машину и рассылает её состояние; старт даёт хост.
 
 const LAPS := 3
-const SETTINGS := "user://settings.cfg"
+const Campaign := preload("res://scripts/campaign.gd")
+const OUT_FIRST := 40.0  # «На вылет»: когда уходит первый и через сколько следующие
+const OUT_NEXT := 20.0
+# «Охота»: сбить легче, сбитых быстро снова можно таранить, нитро копится само.
+const HUNT_KNOCK := 0.7
+const HUNT_MERCY := 4.0
+const HUNT_NITRO := 0.06
 const MAX_PIXELS := 3.0e6  # больше точек 3D не рисуем, остальное дотягивает масштабирование
 const FAST_PIXELS := 1.3e6
 const COUNTDOWN := 3.5
@@ -23,6 +29,8 @@ const KNOCK := 13.0
 const WALL_CRASH := 32.0
 const REAR := 2.0  # м: нападающий настолько позади середины машины, значит удар в зад
 
+# Проверки идут без экрана: настройки игрока они не читают и не меняют.
+var settings_file := "user://settings.cfg" if DisplayServer.get_name() != "headless" else "user://no_settings.cfg"
 var track: Track
 var cam: Camera3D
 var hud: CanvasLayer
@@ -53,6 +61,17 @@ var model := "w1"  # машина этого игрока
 var _picks := {}  # id игрока -> машина
 var _agreed := {}  # id игрока -> нажал «Готов»
 var lobby := false  # выбираем машины перед гонкой по сети
+var campaign := false  # открыта кампания: её экран или заезд
+var event := {}  # заезд кампании, пусто: обычная гонка
+var event_id := 0
+var kills := {}  # id -> скольких сбил за заезд
+var stats := {}  # что считаем для целей: drift, ramps, wrecks
+var _next_out := 0.0
+var _gone := []  # строки таблицы для выбывших
+var _end_place := 0  # место, на котором закончился «На вылет»
+var _awarded := false
+var _turbo_was := 0.0
+var _free_model := "w1"  # машина для обычных гонок, пока открыта кампания
 var _menu_x := 0.0
 var _engine := AudioStreamPlayer.new()  # мотор в меню
 var _rev_tween: Tween
@@ -90,6 +109,8 @@ func _ready() -> void:
 	hud.join.connect(play_join)
 	hud.ready_toggled.connect(func() -> void: set_ready(not _agreed.get(multiplayer.get_unique_id(), false)))
 	hud.leave.connect(func() -> void: to_menu())
+	hud.campaign.connect(open_campaign)
+	hud.event_chosen.connect(play_event)
 	hud.fullscreen.connect(func() -> void: set_fullscreen(not _is_full()))
 	hud.race.hide()
 	get_window().size_changed.connect(_fit_render)
@@ -197,34 +218,36 @@ func _rev() -> void:
 func _setup_garage() -> void:
 	add_child(_engine)
 	var file := ConfigFile.new()
-	file.load(SETTINGS)
+	file.load(settings_file)
 	var saved := str(file.get_value("car", "model", model))
 	model = saved if saved in Specs.CARS else model
 	hud.show_car(model)
 	hud.car_step.connect(func(step: int) -> void:
-		model = Specs.ORDER[posmod(Specs.ORDER.find(model) + step, Specs.ORDER.size())]
+		var cars_here := Specs.ORDER.filter(func(m: String) -> bool: return not campaign or m in Campaign.owned())
+		model = cars_here[posmod(cars_here.find(model) + step, cars_here.size())]
 		hud.show_car(model)
 		_rev()
-		file.load(SETTINGS)
+		if campaign:
+			return
+		file.load(settings_file)
 		file.set_value("car", "model", model)
 		_save(file)
 		if lobby:
 			set_ready(false))  # другая машина: подтвердить заново
 
 
-## Проверки идут без экрана и не должны менять настройки игрока.
 func _save(file: ConfigFile) -> void:
 	if DisplayServer.get_name() != "headless":
-		file.save(SETTINGS)
+		file.save(settings_file)
 
 
 func _setup_language() -> void:
 	var file := ConfigFile.new()
-	file.load(SETTINGS)
+	file.load(settings_file)
 	set_language(str(file.get_value("ui", "language", "ru")))
 	hud.language.connect(func(locale: String) -> void:
 		set_language(locale)
-		file.load(SETTINGS)
+		file.load(settings_file)
 		file.set_value("ui", "language", locale)
 		_save(file))
 
@@ -248,7 +271,7 @@ func _load_screen_mode() -> void:
 		return
 	var args := OS.get_cmdline_user_args()
 	var file := ConfigFile.new()
-	file.load(SETTINGS)
+	file.load(settings_file)
 	var full: bool = file.get_value("screen", "fullscreen", true)
 	set_fullscreen(full and not "--windowed" in args or "--fullscreen" in args, false)
 
@@ -265,7 +288,7 @@ func set_fullscreen(on: bool, save := true) -> void:
 	hud.show_mode(on)
 	if save:
 		var file := ConfigFile.new()
-		file.load(SETTINGS)
+		file.load(settings_file)
 		file.set_value("screen", "fullscreen", on)
 		_save(file)
 
@@ -276,14 +299,14 @@ func _setup_audio() -> void:
 	_beep.volume_db = -8.0
 	add_child(_beep)
 	var file := ConfigFile.new()
-	file.load(SETTINGS)
+	file.load(settings_file)
 	var volume := clampf(float(file.get_value("audio", "volume", 0.8)), 0.0, 1.0)
 	AudioServer.set_bus_volume_linear(0, volume)
 	hud.volume.value = volume
 	hud.volume.value_changed.connect(func(v: float) -> void:
 		AudioServer.set_bus_volume_linear(0, v)
 		AudioServer.set_bus_mute(0, false)
-		file.load(SETTINGS)
+		file.load(settings_file)
 		file.set_value("audio", "volume", v)
 		_save(file)
 		_beep.stream = load("res://sounds/beep.wav")
@@ -293,11 +316,11 @@ func _setup_audio() -> void:
 ## «Быстро» для слабых видеокарт: меньше точек, тени ближе, без мягких затенений.
 func _setup_graphics() -> void:
 	var file := ConfigFile.new()
-	file.load(SETTINGS)
+	file.load(settings_file)
 	set_fast(bool(file.get_value("screen", "fast", false)))
 	hud.graphics.connect(func() -> void:
 		set_fast(not fast)
-		file.load(SETTINGS)
+		file.load(settings_file)
 		file.set_value("screen", "fast", fast)
 		_save(file))
 
@@ -327,8 +350,40 @@ func _fit_render() -> void:
 func play_solo() -> void:
 	_load_garage()
 	_close_net()
+	_leave_campaign()
 	hint = ""
 	_start([1])
+
+
+## Экран заездов. На время кампании доступны только свои машины.
+func open_campaign() -> void:
+	_close_net()
+	if not campaign:
+		campaign = true
+		_free_model = model
+		if not model in Campaign.owned():
+			model = "w1"
+		hud.show_car(model)
+	_show_menu()
+	hud.show_campaign(event_id)
+
+
+func play_event(id: int) -> void:
+	if not campaign or not Campaign.is_open(id):
+		return
+	_load_garage()
+	_close_net()
+	event_id = id
+	event = Campaign.EVENTS[id]
+	_start([1])
+
+
+func _leave_campaign() -> void:
+	event = {}
+	if campaign:
+		campaign = false
+		model = _free_model
+		hud.show_car(model)
 
 
 func play_host() -> void:
@@ -361,6 +416,7 @@ func play_join(address: String) -> void:
 
 func to_menu(message := "") -> void:
 	_close_net()
+	_leave_campaign()
 	_show_menu()
 	hud.status.text = message
 
@@ -370,7 +426,7 @@ func _show_menu() -> void:
 	_menu_view()
 	hud.race.hide()
 	hud.menu.show()
-	hud.show_lobby(lobby)
+	hud.show_page("lobby" if lobby else "campaign" if campaign else "main")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -494,7 +550,7 @@ func _peer_left(id: int) -> void:
 ## Порядок на старте: соперники впереди, игроки догоняют.
 func _grid(players: Array) -> Array:
 	var ids := []
-	for k in rivals:
+	for k: int in event.get("rivals", range(rivals)):
 		ids.append(-1 - k)
 	return ids + players
 
@@ -507,6 +563,8 @@ func _start(players: Array) -> void:
 	var models := ids.map(func(id: int) -> String:
 		if id > 0:
 			return _picks[id]
+		if event.has("boss"):
+			return Campaign.PRIZE
 		return SPARE if free.is_empty() else free.pop_front())
 	start_race.rpc(ids, models)
 
@@ -537,9 +595,9 @@ func start_race(ids: Array, models: Array) -> void:
 		if ids[k] < 0:
 			var b: Array = BOTS[-1 - ids[k]]
 			car.title = b[0]
-			car.skill = b[1]
+			car.skill = b[1] + event.get("power", 0.0)
 			car.bot_side = b[2]
-			car.aggression = b[3]
+			car.aggression = b[3] * event.get("anger", 1.0)
 			if multiplayer.is_server():
 				car.driver = Car.Driver.BOT
 		else:
@@ -574,6 +632,13 @@ func _clear_cars() -> void:
 	finished.clear()
 	knocks = 0
 	takes = 0
+	kills.clear()
+	stats = {drift = 0.0, ramps = 0, wrecks = 0}
+	_next_out = OUT_FIRST
+	_gone.clear()
+	_end_place = 0
+	_awarded = false
+	_turbo_was = 0.0
 	pickups.reset()
 	news_t = 0.0
 	me = null
@@ -619,6 +684,8 @@ func _bumped(other: Car, force: float, attacking: bool, id: int) -> void:
 		need = KNOCK_NITRO
 	elif id < 0 and player:
 		need *= 1.6  # случайное касание соперника игрока почти не сбивает
+	if _mode() == "hunt":
+		need *= HUNT_KNOCK
 	need *= other.mass / car.mass  # тяжёлую машину сбить труднее
 	if force > need:
 		knock.rpc(id, cars.find_key(other), off.normalized() * force * 0.5)
@@ -634,6 +701,12 @@ func knock(by: int, victim: int, push: Vector3) -> void:
 		return
 	knocks += 1
 	v.wreck(push)
+	if _mode() == "hunt":
+		v.mercy = HUNT_MERCY
+	if not finished.has(1 if _mode() != "race" else by):  # после финиша счёт не меняется
+		kills[by] = kills.get(by, 0) + int(by != victim)
+		if v == me and not finished.has(victim):
+			stats.wrecks += 1
 	if by == victim:
 		if v == me:
 			_say(tr("АВАРИЯ!"))
@@ -684,7 +757,7 @@ func _physics_process(dt: float) -> void:
 		var c: Car = cars[id]
 		if c.driver == Car.Driver.REMOTE:
 			continue
-		if c.travel >= LAPS * track.length and not finished.has(id):
+		if _mode() == "race" and c.travel >= _laps() * track.length and not finished.has(id):
 			finish.rpc(id, clock)
 			c.driver = Car.Driver.BOT
 		if id < 0:
@@ -697,7 +770,101 @@ func _physics_process(dt: float) -> void:
 				c.pace = maxf(c.pace, 1.03)
 		if linked and _tick % (2 if c == me else 4) == 0:
 			car_state.rpc.callv([id] + c.net_state())
+	if not event.is_empty():
+		_run_event(dt)
 
+
+# --- Заезд кампании ---------------------------------------------------------
+
+func _mode() -> String:
+	return event.get("mode", "race")
+
+
+func _laps() -> int:
+	return event.get("laps", LAPS)
+
+
+func _run_event(dt: float) -> void:
+	if clock < 0.0 or _awarded:
+		return
+	if finished.has(1):
+		_award()
+		return
+	if me.drifting:
+		stats.drift += me.speed() * dt
+	stats.ramps += int(me.turbo > maxf(_turbo_was, 0.0))
+	_turbo_was = me.turbo
+	if _mode() == "hunt":
+		for c: Car in cars.values():
+			c.nitro = minf(1.0, c.nitro + HUNT_NITRO * dt)
+	if _mode() == "out" and clock >= _next_out:
+		_next_out += OUT_NEXT
+		_drop_last()
+	elif _mode() == "hunt" and clock >= event.time:
+		_stop_event()
+
+
+## «На вылет»: последний выбывает. Выбыл игрок или он остался один: заезд окончен.
+func _drop_last() -> void:
+	var last: int = cars.keys().reduce(func(a: int, b: int) -> int: return a if _place(a) > _place(b) else b)
+	if last == 1:
+		_end_place = cars.size()
+		_stop_event()
+		return
+	var c: Car = cars[last]
+	_say(tr("ВЫБЫЛ: %s") % tr(c.title))
+	_gone.push_front([str(cars.size()), c.title, Specs.CARS[c.model].title, hud.clock(clock), "", false])
+	cars.erase(last)
+	c.queue_free()
+	if cars.size() == 1:
+		_end_place = 1
+		_stop_event()
+
+
+func _stop_event() -> void:
+	finished[1] = clock
+	me.driver = Car.Driver.BOT
+
+
+func _award() -> void:
+	_awarded = true
+	var had := Campaign.beaten()
+	var mask := 0
+	for k in 3:
+		mask |= int(_goal_state(event.goals[k]) > 0) << k
+	Campaign.add(event_id, mask)
+	if Campaign.beaten() and not had:
+		hint = "De Tomaso P72 теперь ваша!"
+
+
+## 1 выполнена, 0 ещё нет, -1 уже не выйдет.
+func _goal_state(goal: Array) -> int:
+	var done := finished.has(1)
+	var ok := false
+	match goal[0]:
+		"place":
+			ok = done and _place(1) <= goal[1]
+		"knocks":
+			ok = kills.get(1, 0) >= goal[1]
+		"clean":
+			if stats.wrecks > 0:
+				return -1
+			ok = done
+		_:
+			ok = stats[goal[0]] >= goal[1]
+	return 1 if ok else -1 if done else 0
+
+
+## Цели на экране: [надпись со счётом, состояние].
+func _goals() -> Array:
+	return event.get("goals", []).map(func(goal: Array) -> Array:
+		var text := tr(goal[2])
+		if goal[0] in ["drift", "ramps", "knocks"] and goal[1] > 1:
+			text += "  %d/%d" % [mini(int(kills.get(1, 0) if goal[0] == "knocks" else stats[goal[0]]), goal[1]), goal[1]]
+		return [text, _goal_state(goal)])
+
+
+# --- Сеть гонки -------------------------------------------------------------
 
 @rpc("any_peer", "unreliable_ordered", "call_remote", 1)
 func car_state(id: int, p: Vector3, q: Quaternion, v: Vector3, w: Vector3, st: float, tr: float, flags: int) -> void:
@@ -737,6 +904,11 @@ func _countdown_sound() -> void:
 
 
 func _place(id: int) -> int:
+	if _mode() == "hunt":  # поровну сбитых: место делят, без единого сбитого победы нет
+		var mine: int = kills.get(id, 0)
+		return 1 + cars.keys().filter(func(o: int) -> bool: return kills.get(o, 0) > mine).size() if mine > 0 else cars.size()
+	if id == 1 and _end_place > 0:
+		return _end_place
 	var place := 1
 	for other: int in cars:
 		if other == id:
@@ -764,11 +936,20 @@ func _process(dt: float) -> void:
 	elif clock < 1.0:
 		big = tr("СТАРТ!")
 	if finished.has(my_id):
-		big = tr("ФИНИШ") if cars.size() == 1 else (tr("ПОБЕДА!") if _place(my_id) == 1 else tr("%d МЕСТО") % _place(my_id))
+		big = tr("ФИНИШ") if cars.size() == 1 and event.is_empty() else tr("ВЫ ВЫБЫЛИ") if _end_place > 1 else (tr("ПОБЕДА!") if _place(my_id) == 1 else tr("%d МЕСТО") % _place(my_id))
 		text = tr("Время %s") % hud.clock(finished[my_id])
+		if _mode() == "hunt":
+			text = tr("Сбито: %d") % kills.get(my_id, 0)
+		if campaign:
+			text = tr(hint) + "    " + text if hint else text
+			text += "    " + tr("Esc: к заездам")
 		text += "    " + tr("Enter: ещё раз" if not _online else "Enter: в лобби" if _race_over() else "Друг ещё едет")
 	elif me.linear_velocity.dot(track.fwd[me.idx]) < -4.0 and me.speed() > 8.0:
 		text = tr("Вы едете в обратную сторону")
+	elif _mode() == "out" and _next_out - clock < 8.0 and _place(my_id) == cars.size():
+		text = tr("Вы последний! До вылета %d с") % ceili(_next_out - clock)
+	elif not event.is_empty() and clock < 4.0:
+		text = tr(event.about)
 	news_t -= dt
 	if news_t > 0.0:
 		big = news
@@ -777,16 +958,31 @@ func _process(dt: float) -> void:
 	if cam.show_t > 2.5:  # крупная надпись закрывала бы машину
 		text = big + "    " + text if news_t <= 0.0 else text
 		big = ""
-	hud.show_results(_results() if finished.has(my_id) else [])
+	hud.show_results(_results() if finished.has(my_id) else [], _heads())
+	hud.show_goals(_goals())
 	hud.show_instruments(cam.show_t < 0.0)
 	if _online and not multiplayer.get_peers().is_empty() and text.is_empty():
 		text = tr("Задержка %d мс") % roundi(rtt * 1000.0)
 	var time: float = finished.get(my_id, clock)
-	hud.update_race(me, _place(my_id), cars.size(), floori(me.travel / track.length) + 1, LAPS, time, big, text, _board(), dt)
+	hud.update_race(me, _place(my_id), cars.size(), _corner(time), big, text, _board(), dt)
 	var k := clampf(me.speed() / Car.NITRO_SPEED - 0.45, 0, 1) * 0.10 + (0.07 if me.nitro_on else 0.0)
 	if cam.show_t >= 0.0:
 		k = 0.0
 	blur.set_shader_parameter("amount", lerpf(blur.get_shader_parameter("amount"), k, 1.0 - exp(-6.0 * dt)))
+
+
+## Надпись справа вверху: круг и время, а в режимах отсчёт.
+func _corner(time: float) -> String:
+	if _mode() == "hunt":
+		return tr("ОХОТА") + "\n" + hud.clock(event.time - time)
+	if _mode() == "out":
+		return tr("ВЫЛЕТ ЧЕРЕЗ") + "\n" + hud.clock(0.0 if finished.has(1) else _next_out - time)
+	return tr("%d/%d КРУГ\n%s") % [clampi(floori(me.travel / track.length) + 1, 1, _laps()), _laps(), hud.clock(time)]
+
+
+func _heads() -> Array:
+	var time: String = {"race": "Время", "out": "Продержался", "hunt": "Сбито"}[_mode()]
+	return ["Место", "", "Машина", time, "Отставание" if _mode() == "race" else "", false]
 
 
 ## Итоги заезда: строки пополняются, пока финишируют остальные.
@@ -797,10 +993,14 @@ func _results() -> Array:
 		var c: Car = cars[id]
 		var time := "едет"
 		var gap := ""
-		if finished.has(id):
+		if _mode() == "hunt":
+			time = str(kills.get(id, 0))
+		elif _mode() == "out":
+			time = hud.clock(finished[1]) if c == me else time
+		elif finished.has(id):
 			time = hud.clock(finished[id])
 			gap = "" if id == ids[0] else tr("+%.2f с") % (finished[id] - finished[ids[0]])
-		return [str(_place(id)), c.title, Specs.CARS[c.model].title, time, gap, c == me])
+		return [str(_place(id)), c.title, Specs.CARS[c.model].title, time, gap, c == me]) + _gone
 
 
 func _board() -> String:
@@ -812,7 +1012,9 @@ func _board() -> String:
 	for k in ids.size():
 		var c: Car = cars[ids[k]]
 		var gap := tr("%+d м") % roundi(c.travel - me.travel) if c != me else ""
-		if finished.has(ids[k]):
+		if _mode() == "hunt":
+			gap = str(kills.get(ids[k], 0))
+		elif finished.has(ids[k]):
 			gap = hud.clock(finished[ids[k]])
 		out.append("%d  %s  %s" % [k + 1, tr(c.title), gap])
 	return "\n".join(out)
@@ -826,7 +1028,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e.is_action_pressed("mute"):
 		AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0))
 	elif e.is_action_pressed("menu"):
-		if me or lobby:
+		if me and campaign:
+			open_campaign()
+		elif me or lobby or campaign:
 			to_menu()
 	elif e.is_action_pressed("restart") and me:
 		if not _online:

@@ -1,0 +1,112 @@
+extends SceneTree
+## Кампания: godot --headless --path . --fixed-fps 120 -s tests/campaign_check.gd
+var fails := 0
+var main: Node
+
+
+func check(ok: bool, text: String) -> void:
+	print("  ok    " if ok else "  FAIL  ", text)
+	fails += int(not ok)
+
+
+func wait(sec: float) -> void:
+	for k in int(sec * 120):
+		await physics_frame
+
+
+## Начать заезд и перемотать обратный отсчёт.
+func go(id: int) -> void:
+	main.open_campaign()
+	main.play_event(id)
+	main.clock = 0.0
+	await physics_frame
+
+
+func _initialize() -> void:
+	main = load("res://main.tscn").instantiate()
+	root.add_child(main)
+	root.size = Vector2i(1920, 1080)
+	await process_frame
+	var C: GDScript = main.Campaign
+	var count: int = C.EVENTS.size()
+	main.bot_test = true
+	main.model = "one1"
+
+	main.open_campaign()
+	await wait(0.1)
+	check(range(count).filter(func(k: int) -> bool: return C.is_open(k)) == [0], "сначала открыт только первый заезд")
+	check(main.model == "w1", "в кампании едем на своей машине")
+	main.hud.car_step.emit(1)
+	check(main.model == "w1", "чужую машину выбрать нельзя")
+	main.play_event(count - 1)
+	check(main.me == null, "закрытый заезд не запускается")
+	var box: Control = main.hud._events[0].get_parent()
+	check(box.size.y <= root.get_visible_rect().size.y, "экран кампании помещается на 16:9: %d" % box.size.y)
+
+	await go(0)
+	main.me.travel = 2 * main.track.length
+	await wait(0.1)
+	check(main._place(1) == 1 and C.masks()[0] == 3 and C.is_open(1) and not C.is_open(2), "победа в гонке: две звезды из трёх, открыт второй заезд")
+	main.open_campaign()
+	check(main.me == null and main.hud._campaign.visible and main.hud._events[0].get_child(0).get_child(1).state == 1, "после заезда снова список, звёзды видны")
+	await go(0)
+	main.stats.drift = 5000.0
+	main.finish.rpc(-1, 1.0)
+	main.finish.rpc(-2, 1.0)
+	main.finish.rpc(-3, 1.0)
+	main.me.travel = 2 * main.track.length
+	await wait(0.1)
+	check(C.masks()[0] == 7, "недостающая звезда добавилась, прежние не пропали")
+
+	C._masks[1] = 1
+	await go(2)
+	await wait(41.0)
+	check(main.cars.size() == 4 and main._gone.size() == 1 or main.finished.has(1), "через 40 секунд выбыл первый, машин %d" % main.cars.size())
+	while not main.finished.has(1):
+		await physics_frame
+	var rows: Array = main._results()
+	check(rows.size() == 5 and rows.map(func(r: Array) -> String: return r[0]) == ["1", "2", "3", "4", "5"], "на вылет: %s" % [rows.map(func(r: Array) -> String: return " ".join(PackedStringArray([r[0], r[1], r[3]])))])
+	check(rows[main._place(1) - 1][5], "игрок в таблице на своём месте: %d" % main._place(1))
+	await wait(3.0)
+	check(main.hud._results.visible, "после конца игра идёт дальше без ошибок")
+
+	await go(2)
+	main.me.travel = -5000.0
+	main.clock = 39.99
+	await wait(0.1)
+	check(main.finished.has(1) and main._place(1) == 5 and main.cars.size() == 5, "последним был игрок: заезд окончен, пятое место")
+
+	C._masks[2] = 1
+	await go(3)
+	check(main._place(1) == 5, "охота: без сбитых победы нет")
+	main.cars[-1].global_position = main.me.global_position + Vector3.UP * 3.0
+	main.knock.rpc(1, -1, Vector3.ZERO)
+	check(main.kills.get(1) == 1 and main._place(1) == 1, "сбитый засчитан")
+	main.clock = 89.99
+	await wait(0.1)
+	check(main.finished.has(1) and C.masks()[3] == 2, "90 секунд вышли, звезда за победу")
+	var had: int = main.kills[1]
+	main.cars[-2].wrecked = false
+	main.cars[-2].global_position = main.me.global_position + Vector3.UP * 3.0
+	main.knock.rpc(1, -2, Vector3.ZERO)
+	check(main.kills[1] == had, "после конца счёт не меняется")
+
+	C._masks[4] = 1
+	check(not C.is_open(5), "босс закрыт: звёзд %d" % C.total(false))
+	C._masks[2] = 7
+	C._masks[1] = 7
+	check(C.is_open(5), "босс открыт: звёзд %d" % C.total(false))
+	await go(5)
+	check(main.cars.size() == 2 and main.cars[-4].model == "p72", "дуэль: только Шторм на своей P72")
+	main.me.travel = 3 * main.track.length
+	await wait(0.1)
+	check(C.owned() == ["w1", "p72"] and "P72" in main.hint, "босс побеждён, машина ваша")
+	main.open_campaign()
+	main.hud.car_step.emit(1)
+	check(main.model == "p72", "P72 можно выбрать в кампании")
+	main.to_menu()
+	check(main.model == "one1" and not main.campaign and main.hud._main.visible, "в главном меню вернулась своя машина")
+	main.play_solo()
+	check(main.event.is_empty() and main.cars.size() == 5 and main._laps() == 3 and main._goals().is_empty(), "обычная гонка прежняя")
+	print("ИТОГ: ", "всё в порядке" if fails == 0 else "ошибок: %d" % fails)
+	quit(fails)

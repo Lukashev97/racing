@@ -10,9 +10,12 @@ signal car_step(step: int)
 signal ready_toggled
 signal leave
 signal language(locale: String)
+signal campaign
+signal event_chosen(id: int)
 
 const Lang := preload("res://scripts/lang.gd")
 
+const Campaign := preload("res://scripts/campaign.gd")
 const YELLOW := Color(1.0, 0.85, 0.1)
 
 var menu: Control
@@ -47,6 +50,32 @@ var _car_title: Label
 var _car_note: Label
 var _car_author: Label
 var _car_bars := {}
+var _campaign: Control
+var _events := []  # кнопки заездов, у каждой ряд звёзд
+var _stars_total: Label
+var _about: Label
+var _about_goals: VBoxContainer
+var _goals: VBoxContainer
+
+
+## Звезда рисуется сама: в шрифте её может не быть.
+class Star extends Control:
+	var state := 0:
+		set(v):
+			state = v
+			queue_redraw()
+
+	func _init(px: float) -> void:
+		custom_minimum_size = Vector2(px, px)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var p := PackedVector2Array()
+		var r := size.x / 2.0
+		for k in 10:
+			p.append(size / 2.0 + Vector2.from_angle(-PI / 2.0 + k * PI / 5.0) * r * (1.0 if k % 2 == 0 else 0.45))
+		draw_colored_polygon(p, YELLOW if state > 0 else Color(1, 1, 1, 0.22) if state == 0 else Color(0.8, 0.2, 0.15, 0.8))
 
 
 func _ready() -> void:
@@ -59,6 +88,13 @@ func _ready() -> void:
 	_big = _label(race, 110, Control.PRESET_CENTER, Vector2(0, -130))
 	_hint = _label(race, 24, Control.PRESET_CENTER_BOTTOM, Vector2(0, -80))
 	_build_results()
+	_goals = VBoxContainer.new()
+	race.add_child(_goals)
+	_goals.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_goals.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_goals.offset_left = -40.0
+	_goals.offset_right = -40.0
+	_goals.offset_top = 122.0
 	_boost = _label(race, 30, Control.PRESET_CENTER_BOTTOM, Vector2(400, -120))
 	_gauges = preload("res://scripts/gauges.gd").new()
 	race.add_child(_gauges)
@@ -104,7 +140,8 @@ func _build_menu() -> void:
 	var box := _column("RACING")
 	_main = box.get_parent()
 	_build_flags(box)
-	_first = _button(box, "Ехать одному", func() -> void: solo.emit())
+	_first = _button(box, "Кампания", func() -> void: campaign.emit())
+	_button(box, "Ехать одному", func() -> void: solo.emit())
 	_button(box, "Создать игру для друга", func() -> void: host.emit())
 	address = LineEdit.new()
 	address.placeholder_text = "IP-адрес друга"
@@ -113,8 +150,13 @@ func _build_menu() -> void:
 	address.text_submitted.connect(func(t: String) -> void: join.emit(t))
 	box.add_child(address)
 	_button(box, "Подключиться", func() -> void: join.emit(address.text))
-	_mode = _button(box, "", func() -> void: fullscreen.emit())
-	_graphics = _button(box, "", func() -> void: graphics.emit())
+	var pair := HBoxContainer.new()
+	box.add_child(pair)
+	_mode = _button(pair, "", func() -> void: fullscreen.emit())
+	_graphics = _button(pair, "", func() -> void: graphics.emit())
+	for b: Button in [_mode, _graphics]:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 21)
 	var row := HBoxContainer.new()
 	box.add_child(row)
 	var name_label := Label.new()
@@ -137,6 +179,7 @@ func _build_menu() -> void:
 	keys.text = "Влево и вправо: выбрать машину\nWASD или стрелки: езда\nПробел в повороте: занос    Shift: нитро\nR: вернуться на трассу    Enter: рестарт    Esc: меню    F: экран    M: звук\n\nГеймпад: RT газ, LT тормоз, X занос, A нитро, Y возврат\nСиний баллон: нитро    Зелёный щит: броня    Трамплин: ускорение"
 	_first.grab_focus()
 	_build_lobby()
+	_build_campaign()
 	_build_garage()
 
 
@@ -216,10 +259,91 @@ func _build_lobby() -> void:
 	tip.text = "Влево и вправо: выбрать машину"
 
 
-func show_lobby(on: bool) -> void:
-	_lobby.visible = on
-	_main.visible = not on
-	(_agreed if on else _first).grab_focus()
+## Что показать на тёмной полосе: "main", "lobby" или "campaign".
+func show_page(page: String) -> void:
+	_lobby.visible = page == "lobby"
+	_campaign.visible = page == "campaign"
+	_main.visible = page == "main"
+	if page != "campaign":
+		(_agreed if page == "lobby" else _first).grab_focus()
+
+
+func _build_campaign() -> void:
+	var box := _column("КАМПАНИЯ")
+	_campaign = box.get_parent()
+	_campaign.hide()
+	box.custom_minimum_size.x = 580
+	_stars_total = _label(box, 22, Control.PRESET_TOP_LEFT, Vector2.ZERO)
+	for k in Campaign.EVENTS.size():
+		var b := _button(box, "", func() -> void: event_chosen.emit(k))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size.y = 52
+		b.focus_entered.connect(_show_about.bind(k))
+		b.mouse_entered.connect(_show_about.bind(k))
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(row)
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		row.offset_right = -14.0
+		row.alignment = BoxContainer.ALIGNMENT_END
+		for i in 3:
+			row.add_child(Star.new(24.0))
+		_events.append(b)
+	_about = _label(box, 21, Control.PRESET_TOP_LEFT, Vector2.ZERO)
+	_about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_about.custom_minimum_size.y = 68
+	_about_goals = VBoxContainer.new()
+	_about_goals.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(_about_goals)
+	_button(box, "Назад", func() -> void: leave.emit())
+
+
+func show_campaign(focus: int) -> void:
+	_stars_total.text = tr("Глава 1. Каньон. Звёзд: %d из %d") % [Campaign.total(), Campaign.EVENTS.size() * 3]
+	for k in _events.size():
+		_events[k].disabled = not Campaign.is_open(k)
+		_events[k].text = "  %d.  %s" % [k + 1, tr(Campaign.EVENTS[k].title)]
+		for i in 3:
+			_events[k].get_child(0).get_child(i).state = int(i < Campaign.stars(k))
+	_events[focus].grab_focus()
+	_show_about(focus)
+
+
+func _show_about(k: int) -> void:
+	var e: Dictionary = Campaign.EVENTS[k]
+	_about.text = e.about
+	if not Campaign.is_open(k):
+		_about.text = tr("Откроется за %d звёзд в заездах 1-5, сейчас %d") % [Campaign.BOSS_STARS, Campaign.total(false)] if e.has("boss") else tr("Сначала получите звезду в прошлом заезде")
+	_fill_goals(_about_goals, range(3).map(func(i: int) -> Array: return [tr(e.goals[i][2]), Campaign.masks()[k] >> i & 1]), false)
+
+
+## Цели текущего заезда под временем; пусто: спрятать.
+func show_goals(rows: Array) -> void:
+	_goals.visible = not rows.is_empty()
+	_fill_goals(_goals, rows, true)
+
+
+func _fill_goals(to: VBoxContainer, rows: Array, star_last: bool) -> void:
+	for k in rows.size():
+		if k >= to.get_child_count():
+			var row := HBoxContainer.new()
+			row.alignment = BoxContainer.ALIGNMENT_END if star_last else BoxContainer.ALIGNMENT_BEGIN
+			row.add_theme_constant_override("separation", 10)
+			to.add_child(row)
+			var l := Label.new()
+			l.add_theme_font_size_override("font_size", 19)
+			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+			l.add_theme_constant_override("outline_size", 6)
+			row.add_child(l)
+			row.add_child(Star.new(20.0))
+			if not star_last:
+				row.move_child(l, 1)
+		for c in to.get_child(k).get_children():
+			if c is Star:
+				if c.state != rows[k][1]:
+					c.state = rows[k][1]
+			else:
+				c.text = rows[k][0]
 
 
 ## Строка: [имя, машина, готов? или null, если ещё не подключился]. Первая всегда своя.
@@ -316,11 +440,11 @@ func _button(box: Control, text: String, action: Callable) -> Button:
 	return b
 
 
-func update_race(car: Car, place: int, total: int, lap: int, laps: int, time: float, big: String, hint: String, board: String, dt: float) -> void:
+func update_race(car: Car, place: int, total: int, corner: String, big: String, hint: String, board: String, dt: float) -> void:
 	_board.text = board
 	_gauges.show_race(car, car.rivals, dt)
 	_place.text = tr("%d/%d МЕСТО") % [place, total] if total > 1 else ""
-	_lap.text = tr("%d/%d КРУГ\n%s") % [clampi(lap, 1, laps), laps, clock(time)]
+	_lap.text = corner
 	_big.text = big
 	_big.add_theme_font_size_override("font_size", 110 if big.length() < 9 else 56)
 	_hint.text = hint
@@ -367,7 +491,7 @@ func _build_results() -> void:
 
 
 ## Таблица заезда. Строка: [место, имя, машина, время, отставание, это мы?]; пусто: спрятать.
-func show_results(rows: Array) -> void:
+func show_results(rows: Array, heads := ["Место", "", "Машина", "Время", "Отставание", false]) -> void:
 	_results.visible = not rows.is_empty()
 	if rows == _rows:
 		return
@@ -375,7 +499,7 @@ func show_results(rows: Array) -> void:
 	for c in _table.get_children():
 		_table.remove_child(c)
 		c.queue_free()
-	for row: Array in [["Место", "", "Машина", "Время", "Отставание", false]] + rows:
+	for row: Array in [heads] + rows:
 		for k in 5:
 			var l := Label.new()
 			l.text = row[k]
