@@ -111,6 +111,12 @@ func _initialize() -> void:
 	var hits := [0]
 	for c: Car in main.cars.values():
 		c.bumped.connect(func(o: Car, _f: float, _a: bool) -> void: hits[0] += int(o != null))
+	var got := {}
+	var fought := [0]
+	main.pickups.touched.connect(func(id: int, _spot: int) -> void:
+		got[id] = got.get(id, 0) + 1
+		var c: Car = main.cars[id]
+		fought[0] += int(main.cars.values().any(func(o: Car) -> bool: return o != c and o.global_position.distance_to(c.global_position) < 15.0)))
 	while main.finished.size() < 5 and main.clock < 220.0:
 		await physics_frame
 		var list: Array = main.cars.values()
@@ -160,6 +166,7 @@ func _initialize() -> void:
 	check(near_t > total * 0.5, "борьба идёт больше половины гонки")
 	check(hurt <= 5, "игрока сбивают не слишком часто")
 	print("  попыток тарана: по игроку %d, друг по другу %d" % aimed)
+	print("  бустов взято: Вы %d, соперники %s; рядом был конкурент у %d" % [got.get(1, 0), range(-4, 0).map(func(id: int) -> int: return got.get(id, 0)), fought[0]])
 	print("  касаний %d, нокдаунов %d, смен лидера %d" % [hits[0], main.knocks, swaps])
 	check(resets - main.knocks < 5, "соперники почти не застревают (%d лишних возвратов)" % (resets - main.knocks))
 	print("ИТОГ: ", "всё в порядке" if fails == 0 else "ошибок: %d" % fails)

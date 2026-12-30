@@ -36,7 +36,7 @@ func _initialize() -> void:
 	var kinds := {}
 	for s: Dictionary in spots:
 		kinds[s.kind] = s
-	check(spots.size() == 15, "бустов на круге: %d" % spots.size())
+	check(spots.size() == 8, "бустов на круге: %d" % spots.size())
 
 	var s: Dictionary = kinds[Pickups.NITRO]
 	put(me, s.i - 5, s.side, 40.0)
@@ -45,21 +45,21 @@ func _initialize() -> void:
 	await wait(0.7)
 	check(me.nitro > 0.45 and me.nitro < 0.6, "баллон: нитро 20%% -> %d%%" % roundi(me.nitro * 100))
 	check(not s.node.visible, "подобранный буст исчез")
-	await wait(1.5)
+	await wait(5.0)
 	check(s.node.visible, "и вернулся")
 
 	s = kinds[Pickups.ARMOR]
 	var light := me.mass
 	put(me, s.i - 5, s.side, 40.0)
 	await wait(0.75)
-	check(me.armor > 6.0 and me.mass > light * 1.4 and me._shield.visible, "щит: броня %.1f с, масса %d -> %d кг" % [me.armor, light, me.mass])
+	check(me.armor > 4.0 and me.mass > light * 1.4 and me._shield.visible, "щит: броня %.1f с, масса %d -> %d кг" % [me.armor, light, me.mass])
 	put(foe, me.idx - 3, me.lateral(), 0.0)
 	await wait(0.02)
 	main._bumped(me, 60.0, true, -1)
 	check(not me.wrecked, "в броне таран не сбивает")
 	main._bumped(null, 60.0, false, 1)
 	check(not me.wrecked, "и стена тоже")
-	await wait(8.0)
+	await wait(5.0)
 	check(me.armor <= 0.0 and is_equal_approx(me.mass, light) and not me._shield.visible, "броня кончилась, масса прежняя")
 	put(foe, me.idx - 3, me.lateral(), 0.0)
 	await wait(0.02)

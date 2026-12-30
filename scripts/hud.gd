@@ -25,6 +25,9 @@ var _big: Label
 var _hint: Label
 var _gauges: Control
 var _boost: Label
+var _results: PanelContainer
+var _table: GridContainer
+var _rows := []
 var _boost_text := ""
 var _boost_left := 0.0
 var _drift_left := 0.0
@@ -43,6 +46,7 @@ func _ready() -> void:
 	_drift = _label(race, 30, Control.PRESET_CENTER_RIGHT, Vector2(-60, -120))
 	_big = _label(race, 110, Control.PRESET_CENTER, Vector2(0, -130))
 	_hint = _label(race, 24, Control.PRESET_CENTER_BOTTOM, Vector2(0, -80))
+	_build_results()
 	_boost = _label(race, 30, Control.PRESET_CENTER_BOTTOM, Vector2(400, -120))
 	_gauges = preload("res://scripts/gauges.gd").new()
 	race.add_child(_gauges)
@@ -237,6 +241,55 @@ func update_race(car: Car, place: int, total: int, lap: int, laps: int, time: fl
 		_drift.text = "ЗАНОС\n%d м" % roundi(car.drift_m)
 	_drift_left -= dt
 	_drift.modulate.a = clampf(_drift_left * 2.0, 0, 1)
+
+
+## Во время показа машины приборы не нужны, а после финиша место и отрывы видны в таблице.
+func show_instruments(on: bool) -> void:
+	for c: Control in [_gauges, _boost, _drift, _lap]:
+		c.visible = on
+	for c: Control in [_board, _place]:
+		c.visible = on and not _results.visible
+
+
+func _build_results() -> void:
+	_results = PanelContainer.new()
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.02, 0.03, 0.06, 0.72)
+	back.set_corner_radius_all(14)
+	back.set_content_margin_all(18)
+	_results.add_theme_stylebox_override("panel", back)
+	_results.position = Vector2(32, 24)
+	_results.hide()
+	race.add_child(_results)
+	_table = GridContainer.new()
+	_table.columns = 5
+	_table.add_theme_constant_override("h_separation", 22)
+	_table.add_theme_constant_override("v_separation", 6)
+	_results.add_child(_table)
+
+
+## Таблица заезда. Строка: [место, имя, машина, время, отставание, это мы?]; пусто: спрятать.
+func show_results(rows: Array) -> void:
+	_results.visible = not rows.is_empty()
+	if rows == _rows:
+		return
+	_rows = rows
+	for c in _table.get_children():
+		_table.remove_child(c)
+		c.queue_free()
+	for row: Array in [["Место", "", "Машина", "Время", "Отставание", false]] + rows:
+		for k in 5:
+			var l := Label.new()
+			l.text = row[k]
+			var head: bool = row[0] == "Место"
+			l.add_theme_font_size_override("font_size", 15 if head else 21)
+			l.add_theme_color_override("font_color", YELLOW if row[5] else Color(0.65, 0.68, 0.73) if head else Color.WHITE)
+			if k == 0:
+				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			elif k > 2:
+				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			_table.add_child(l)
+	_results.reset_size()
 
 
 func show_boost(text: String) -> void:

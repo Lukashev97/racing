@@ -1,15 +1,16 @@
 class_name Pickups extends Node3D
-## Бусты на дороге: ряды по три. Синий баллон добавляет нитро, зелёный щит даёт броню.
+## Бусты на дороге. Синий баллон добавляет нитро, зелёный щит даёт броню.
 ## Каждая машина подбирает их на том компьютере, который её считает, остальным уходит сообщение.
 
 signal touched(id: int, spot: int)
 
 const NITRO := 0
 const ARMOR := 1
-const ROWS: Array[float] = [0.1, 0.27, 0.44, 0.61, 0.8]  # доля круга; сдвигаются до ближайшей прямой
-const ARMOR_AT := {1: 2, 3: 0}  # ряд -> место щита; чаще нельзя, иначе пропадают тараны
-const SIDES: Array[float] = [-6.0, 0.0, 6.0]
-const BACK_AFTER := 1.5  # секунд: чтобы хватило и тем, кто едет следом
+# По одному бусту, чтобы за него приходилось бороться: [доля круга, место поперёк дороги, что лежит].
+# Доля сдвигается до ближайшей прямой. Щитов мало, иначе пропадают тараны.
+const SPOTS := [[0.09, 0.0, NITRO], [0.2, -5.0, NITRO], [0.31, 4.0, ARMOR], [0.42, 0.0, NITRO],
+	[0.53, 5.0, NITRO], [0.64, -4.0, NITRO], [0.75, 0.0, ARMOR], [0.87, -3.0, NITRO]]
+const BACK_AFTER := 5.0  # секунд: достаётся одному, остальным из той же группы уже нет
 const NITRO_COLOR := Color(0.1, 0.55, 1.0)
 const ARMOR_COLOR := Color(0.2, 1.0, 0.35)
 
@@ -19,17 +20,15 @@ var spots := []  # {i, side, kind, at, node, wait}
 
 
 func _ready() -> void:
-	for r in ROWS.size():
-		var i := int(ROWS[r] * track.n)
+	for p: Array in SPOTS:
+		var i := int(p[0] * track.n)
 		while absf(track.curv[posmod(i, track.n)]) > 0.004:
 			i += 1
 		i = posmod(i, track.n)
-		for k in SIDES.size():
-			var kind := ARMOR if ARMOR_AT.get(r, -1) == k else NITRO
-			var node := _model(kind)
-			add_child(node)
-			node.transform = track.pose(i, SIDES[k], 0.0)
-			spots.append({i = i, side = SIDES[k], kind = kind, node = node, wait = 0.0})
+		var node := _model(p[2])
+		add_child(node)
+		node.transform = track.pose(i, p[1], 0.0)
+		spots.append({i = i, side = p[1], kind = p[2], node = node, wait = 0.0})
 
 
 func reset() -> void:
@@ -67,13 +66,11 @@ func _process(_dt: float) -> void:
 		s.node.get_child(0).position.y = 1.0 + 0.12 * sin(t * 3.0 + s.side)
 
 
-## Полоса, на которую стоит свернуть сопернику за нитро, или его собственная.
+## Полоса, на которую стоит свернуть сопернику за бустом, или его собственная.
 func lane_for(c: Car, lane: float) -> float:
-	if c.nitro > 0.5:
-		return lane
 	for s: Dictionary in spots:
 		var gap := wrapf(s.i * track.seg - c.travel, -track.length / 2, track.length / 2)
-		if gap > 10.0 and gap < 90.0 and s.wait <= 0.0 and absf(s.side - lane) < 3.6 and s.kind == NITRO:
+		if gap > 6.0 and gap < 110.0 and s.wait <= 0.0 and (s.kind == NITRO and c.nitro < 0.75 or s.kind == ARMOR and c.armor <= 0.0):
 			return s.side
 	return lane
 

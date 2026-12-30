@@ -40,9 +40,10 @@ jobs:
           timeout 300 "$GODOT" --headless --path . --fixed-fps 120 -s tests/cars_check.gd > cars.txt 2>&1 & e=$!
           timeout 300 "$GODOT" --headless --path . --fixed-fps 120 -s tests/wreck_check.gd > wreck.txt 2>&1 & f=$!
           timeout 300 "$GODOT" --headless --path . --fixed-fps 120 -s tests/boost_check.gd > boost.txt 2>&1 & g=$!
+          timeout 300 "$GODOT" --headless --path . --fixed-fps 120 -s tests/finish_check.gd > finish.txt 2>&1 & h=$!
           code=0
-          for p in $a $b $c $d $e $f $g; do wait $p || code=1; done
-          cat drive.txt race.txt cars.txt wreck.txt boost.txt update.txt sound.txt
+          for p in $a $b $c $d $e $f $g $h; do wait $p || code=1; done
+          cat drive.txt race.txt cars.txt wreck.txt boost.txt finish.txt update.txt sound.txt
           exit $code
 
   release:

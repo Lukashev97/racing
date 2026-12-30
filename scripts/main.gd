@@ -649,12 +649,35 @@ func _process(dt: float) -> void:
 	news_t -= dt
 	if news_t > 0.0:
 		big = news
+	if finished.has(my_id) and _place(my_id) == 1:
+		cam.celebrate()
+	if cam.show_t > 2.5:  # крупная надпись закрывала бы машину
+		text = big + "    " + text if news_t <= 0.0 else text
+		big = ""
+	hud.show_results(_results() if finished.has(my_id) else [])
+	hud.show_instruments(cam.show_t < 0.0)
 	if _online and not multiplayer.get_peers().is_empty() and text.is_empty():
 		text = "Задержка %d мс" % roundi(rtt * 1000.0)
 	var time: float = finished.get(my_id, clock)
 	hud.update_race(me, _place(my_id), cars.size(), floori(me.travel / track.length) + 1, LAPS, time, big, text, _board(), dt)
 	var k := clampf(me.speed() / Car.NITRO_SPEED - 0.45, 0, 1) * 0.10 + (0.07 if me.nitro_on else 0.0)
+	if cam.show_t >= 0.0:
+		k = 0.0
 	blur.set_shader_parameter("amount", lerpf(blur.get_shader_parameter("amount"), k, 1.0 - exp(-6.0 * dt)))
+
+
+## Итоги заезда: строки пополняются, пока финишируют остальные.
+func _results() -> Array:
+	var ids := cars.keys()
+	ids.sort_custom(func(a: int, b: int) -> bool: return _place(a) < _place(b))
+	return ids.map(func(id: int) -> Array:
+		var c: Car = cars[id]
+		var time := "едет"
+		var gap := ""
+		if finished.has(id):
+			time = hud.clock(finished[id])
+			gap = "" if id == ids[0] else "+%.2f с" % (finished[id] - finished[ids[0]])
+		return [str(_place(id)), c.title, Specs.CARS[c.model].title, time, gap, c == me])
 
 
 func _board() -> String:

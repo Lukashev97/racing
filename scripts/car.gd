@@ -30,7 +30,7 @@ const WRECK_TIME := 2.0  # сколько сбитая машина кувырк
 const GHOST_TIME := 2.0  # сколько после возврата её нельзя задеть
 
 const PICKUP_NITRO := 0.3  # доля бака за синий баллон
-const ARMOR_TIME := 8.0
+const ARMOR_TIME := 5.0
 const ARMOR := {mass = 1.5, grip = 0.93, turn = 0.92, drift = 0.95, accel = 0.95}  # броня тяжёлая
 const TURBO_TIME := 1.6  # бесплатное нитро после трамплина
 const TURBO_KICK := 9.0  # м/с сразу на трамплине
@@ -426,6 +426,7 @@ func _choose_lane(sp: float, dt: float) -> void:
 		_blocked = false
 		return
 	var want := pickups.lane_for(self, bot_side) if pickups else bot_side
+	var hunt := want != bot_side  # едем за бустом: соседа сбоку не объезжаем, а отталкиваем
 	var my := lateral()
 	_blocked = false
 	for o: Car in rivals.values():
@@ -433,7 +434,7 @@ func _choose_lane(sp: float, dt: float) -> void:
 			continue
 		var gap := _gap_to(o)
 		var closing := maxf(0.0, sp - o.speed())
-		if gap < -5.0 or gap > 10.0 + closing * 1.4:
+		if gap < -5.0 or gap > 10.0 + closing * 1.4 or hunt and gap < 5.0:
 			continue
 		var lat := o.lateral()
 		if absf(lat - want) < 2.8:
@@ -443,7 +444,7 @@ func _choose_lane(sp: float, dt: float) -> void:
 				want = lat - side * 3.3
 		if gap > 0.0 and gap < 9.0 and closing > 0.5 and absf(lat - my) < 2.2:
 			_blocked = true
-	_lane = move_toward(_lane, want, 7.0 * dt)
+	_lane = move_toward(_lane, want, (11.0 if hunt else 7.0) * dt)
 
 
 func _update_progress(dt: float) -> void:
