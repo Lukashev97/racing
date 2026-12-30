@@ -47,7 +47,7 @@ func _ready() -> void:
 		_button.disabled = true
 		_status.text = "Версия для разработки, обновления выключены"
 		return
-	get_tree().create_timer(4.0).timeout.connect(_mark_good)
+	get_tree().create_timer(2.0).timeout.connect(_mark_good)
 	if _setting("check"):
 		check()
 
@@ -71,6 +71,11 @@ func _setting(key: String) -> bool:
 	return bool(file.get_value("updates", key, true))
 
 
+## Обычный выход тоже значит, что версия рабочая: при падении сюда не попадаем.
+func _exit_tree() -> void:
+	_mark_good()
+
+
 ## Игра дошла до меню и работает: обновление исправно.
 func _mark_good() -> void:
 	var state := ConfigFile.new()
@@ -87,6 +92,8 @@ func _show(step: Step, text: String) -> void:
 		Step.IDLE: "Проверить обновления", Step.CHECKING: "Проверяем...", Step.LOADING: "Скачиваем...",
 		Step.FOUND: "Обновить до " + str(_found.get("version", "")), Step.READY: "Перезапустить и обновить",
 		Step.NEED_INSTALL: "Открыть страницу загрузки"}[step]
+	if step == Step.READY and "--update-now" in OS.get_cmdline_user_args():
+		_pressed.call_deferred()  # для проверки перезапуска без мыши
 
 
 func _pressed() -> void:

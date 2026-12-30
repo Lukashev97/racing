@@ -188,7 +188,8 @@ func _my_addresses() -> PackedStringArray:
 	var out := PackedStringArray()
 	for a in IP.get_local_addresses():
 		if a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254."):
-			out.append(a)
+			var second := int(a.get_slice(".", 1))
+			out.append(a + " (Tailscale)" if a.begins_with("100.") and second >= 64 and second < 128 else a)
 	return out
 
 
