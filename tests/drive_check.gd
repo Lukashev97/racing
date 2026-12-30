@@ -70,6 +70,25 @@ func _initialize() -> void:
 	check(c.resets == 0, "без возвратов на трассу (%d)" % c.resets)
 	check(top * 3.6 > 320, "максимум %.0f км/ч, разгон до 100 за %.1f с" % [top * 3.6, t100])
 
+	var canyon: Canyon = t.find_children("*", "Node3D", false, false).filter(func(x: Node) -> bool: return x is Canyon)[0]
+	var low := INF
+	for i in t.n:
+		for side: float in [-10.0, -5.0, 0.0, 5.0, 10.0]:
+			# Высота самой сетки: между её узлами рельеф идёт по прямой.
+			var q := t.pos[i] + t.right[i] * side
+			var cell := Vector2(floorf(q.x / Canyon.CELL), floorf(q.z / Canyon.CELL)) * Canyon.CELL
+			for c4: Vector2 in [Vector2.ZERO, Vector2(1, 0), Vector2(0, 1), Vector2(1, 1)]:
+				var node := cell + c4 * Canyon.CELL
+				low = minf(low, q.y - canyon.height(node.x, node.y))
+	check(low > 0.0, "рельеф нигде не выше дороги, запас %.2f м" % low)
+	var blocked := 0
+	for mi in canyon.find_children("*", "MeshInstance3D", false, false):
+		for f3: Vector3 in mi.mesh.get_faces():
+			var i := t.nearest(f3) if canyon.road_at(f3.x, f3.z).x < 12.0 else -1
+			if i >= 0:
+				var d: Vector3 = f3 - t.pos[i]
+				blocked += int(absf(d.dot(t.right[i])) < 10.5 and d.dot(t.up[i]) > 0.0 and d.dot(t.up[i]) < 9.0)
+	check(blocked == 0, "проезд под арками свободен: лишних точек %d" % blocked)
 	var g: Control = main.hud._gauges
 	var box := Rect2(Vector2.ZERO, g.MAP).grow(-10.0)
 	check(Array(g._path).all(func(q: Vector2) -> bool: return box.has_point(q)), "трасса целиком помещается на миникарте")

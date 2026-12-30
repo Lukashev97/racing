@@ -5,6 +5,7 @@ signal solo
 signal host
 signal join(address: String)
 signal fullscreen
+signal graphics
 
 const YELLOW := Color(1.0, 0.85, 0.1)
 
@@ -14,6 +15,7 @@ var status: Label
 var address: LineEdit
 var volume: HSlider
 var _mode: Button
+var _graphics: Button
 var _board: Label
 var _place: Label
 var _lap: Label
@@ -92,6 +94,7 @@ func _build_menu() -> void:
 	box.add_child(address)
 	_button(box, "Подключиться", func() -> void: join.emit(address.text))
 	_mode = _button(box, "", func() -> void: fullscreen.emit())
+	_graphics = _button(box, "", func() -> void: graphics.emit())
 	var row := HBoxContainer.new()
 	box.add_child(row)
 	var name_label := Label.new()
@@ -138,6 +141,10 @@ func update_race(car: Car, place: int, total: int, lap: int, laps: int, time: fl
 		_drift.text = "ЗАНОС\n%d м" % roundi(car.drift_m)
 	_drift_left -= dt
 	_drift.modulate.a = clampf(_drift_left * 2.0, 0, 1)
+
+
+func show_graphics(fast: bool) -> void:
+	_graphics.text = "Графика: быстро" if fast else "Графика: красиво"
 
 
 func show_mode(full: bool) -> void:

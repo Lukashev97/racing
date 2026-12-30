@@ -107,8 +107,12 @@ func _strip(label: String, side: int, shader: Shader) -> void:
 		if j < n:
 			var b := j * 2
 			idx.append_array([b, b + 2, b + 1, b + 1, b + 2, b + 3])
+	var tan := PackedFloat32Array()
+	for p in v.size():
+		tan.append_array([right[(p / 2) % n].x, right[(p / 2) % n].y, right[(p / 2) % n].z, 1.0])
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_TANGENT] = tan
 	a[Mesh.ARRAY_VERTEX] = v
 	a[Mesh.ARRAY_NORMAL] = nm
 	a[Mesh.ARRAY_TEX_UV] = uv
@@ -118,6 +122,9 @@ func _strip(label: String, side: int, shader: Shader) -> void:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
+	mat.set_shader_parameter("grain", Canyon.noise_tex(0.012))
+	if side < 0:
+		mat.set_shader_parameter("bumps", Canyon.noise_tex(0.05, true))
 	mesh.surface_set_material(0, mat)
 	var mi := MeshInstance3D.new()
 	mi.name = label
@@ -188,36 +195,46 @@ func _mat(c: Color) -> StandardMaterial3D:
 
 
 func _scenery() -> void:
-	var ground := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(5000, 5000)
-	ground.mesh = pm
-	ground.position = Vector3(400, -1.5, 0)
-	var gm := ShaderMaterial.new()
-	gm.shader = load("res://shaders/ground.gdshader")
-	ground.material_override = gm
-	add_child(ground)
-	# Столбы и блоки дают ощущение скорости, пока нет настоящего окружения.
+	# Световозвращатели на бортике: по ним чувствуется скорость.
 	var posts: Array[Transform3D] = []
-	for i in range(0, n, 6):
+	for i in range(0, n, 3):
 		for s: float in [-1.0, 1.0]:
-			var p: Vector3 = pos[i] + right[i] * s * (WIDTH / 2 + 1.0)
-			var top := p.y + 7.0
-			posts.append(Transform3D(Basis.from_scale(Vector3(0.3, top + 2.0, 0.3)), Vector3(p.x, top / 2 - 1.0, p.z)))
-	_boxes(posts, Color(0.55, 0.56, 0.6))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	var blocks: Array[Transform3D] = []
-	for k in 900:
-		var p := Vector3(rng.randf_range(-250, 1100), 0, rng.randf_range(-800, 680))
-		var size := Vector3(rng.randf_range(10, 28), rng.randf_range(8, 60), rng.randf_range(10, 28))
-		var q := pos[nearest(p)]
-		if Vector2(p.x - q.x, p.z - q.z).length() > 36.0:
-			blocks.append(Transform3D(Basis.from_scale(size), p + Vector3.UP * (size.y / 2 - 2)))
-	_boxes(blocks, Color(0.62, 0.5, 0.4))
+			posts.append(pose(i, s * (WIDTH / 2 + 0.15), 1.12).scaled_local(Vector3(0.1, 0.24, 0.16)))
+	var glow := _mat(Color(1.0, 0.75, 0.3))
+	glow.emission_enabled = true
+	glow.emission = Color(1.0, 0.5, 0.1)
+	glow.emission_energy_multiplier = 1.5
+	_boxes(posts, glow)
+	_gate()
+	var canyon := Canyon.new(self)
+	add_child(canyon)
+	canyon.build()
 
 
-func _boxes(xfs: Array[Transform3D], color: Color) -> void:
+## Стартовые ворота.
+func _gate() -> void:
+	var steel: Array[Transform3D] = []
+	for s: float in [-1.0, 1.0]:
+		steel.append(pose(0, s * (WIDTH / 2 + 0.8), 4.0).scaled_local(Vector3(0.7, 9.0, 0.7)))
+	steel.append(pose(0, 0.0, 8.6).scaled_local(Vector3(WIDTH + 2.4, 0.35, 0.9)))
+	steel.append(pose(0, 0.0, 6.5).scaled_local(Vector3(WIDTH + 2.4, 0.35, 0.9)))
+	var dark := _mat(Color(0.05, 0.055, 0.065))
+	dark.metallic = 0.7
+	dark.roughness = 0.4
+	_boxes(steel, dark)
+	var board: Array[Transform3D] = [pose(0, 0.0, 7.55).scaled_local(Vector3(WIDTH + 1.0, 1.8, 0.4))]
+	_boxes(board, _mat(Color(0.75, 0.07, 0.02)))
+	var text := Label3D.new()
+	text.text = "RACING"
+	text.font_size = 220
+	text.pixel_size = 0.008
+	text.outline_size = 0
+	text.shaded = false
+	text.transform = pose(0, 0.0, 7.5).translated_local(Vector3(0, 0, 0.25))
+	add_child(text)
+
+
+func _boxes(xfs: Array[Transform3D], mat: Material) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = BoxMesh.new()
@@ -226,5 +243,5 @@ func _boxes(xfs: Array[Transform3D], color: Color) -> void:
 		mm.set_instance_transform(i, xfs[i])
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
-	mi.material_override = _mat(color)
+	mi.material_override = mat
 	add_child(mi)

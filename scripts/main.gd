@@ -5,7 +5,8 @@ extends Node3D
 const PORT := 7777
 const LAPS := 3
 const SETTINGS := "user://settings.cfg"
-const MAX_PIXELS := 3.7e6  # больше точек 3D не рисуем, остальное дотягивает масштабирование
+const MAX_PIXELS := 2.6e6  # больше точек 3D не рисуем, остальное дотягивает масштабирование
+const FAST_PIXELS := 1.3e6
 const COUNTDOWN := 3.5
 const PLAYER_COLORS: Array[Color] = [Color(0.05, 0.35, 0.8), Color(0.85, 0.08, 0.05)]
 # Соперники: имя, цвет, сила, полоса, агрессия. Их id отрицательные, считает их хост.
@@ -31,6 +32,9 @@ var hint := ""
 var blur: ShaderMaterial
 var rivals := BOTS.size()
 var _beep: AudioStreamPlayer
+var _sun := DirectionalLight3D.new()
+var _env := Environment.new()
+var fast := false
 var _count := 0
 var knocks := 0  # всего нокдаунов за гонку
 var news := ""
@@ -69,6 +73,7 @@ func _ready() -> void:
 	hud.race.hide()
 	get_window().size_changed.connect(_fit_render)
 	_load_screen_mode()
+	_setup_graphics()
 	_setup_audio()
 	multiplayer.peer_connected.connect(_peer_joined)
 	multiplayer.peer_disconnected.connect(_peer_left)
@@ -149,9 +154,33 @@ func _setup_audio() -> void:
 		_beep.play())
 
 
+## «Быстро» для слабых видеокарт: меньше точек, тени ближе, без мягких затенений.
+func _setup_graphics() -> void:
+	var file := ConfigFile.new()
+	file.load(SETTINGS)
+	set_fast(bool(file.get_value("screen", "fast", false)))
+	hud.graphics.connect(func() -> void:
+		set_fast(not fast)
+		file.load(SETTINGS)
+		file.set_value("screen", "fast", fast)
+		file.save(SETTINGS))
+
+
+func set_fast(on: bool) -> void:
+	fast = on
+	_env.ssao_enabled = not on
+	_env.glow_enabled = not on
+	_sun.directional_shadow_max_distance = 110.0 if on else 260.0
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if on else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	get_window().msaa_3d = Viewport.MSAA_DISABLED if on else Viewport.MSAA_2X
+	get_window().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if on else Viewport.SCREEN_SPACE_AA_DISABLED
+	hud.show_graphics(on)
+	_fit_render()
+
+
 func _fit_render() -> void:
 	var win := get_window()
-	var scale_3d := minf(1.0, sqrt(MAX_PIXELS / maxf(1.0, float(win.size.x) * win.size.y)))
+	var scale_3d := minf(1.0, sqrt((FAST_PIXELS if fast else MAX_PIXELS) / maxf(1.0, float(win.size.x) * win.size.y)))
 	win.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if scale_3d < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
 	win.scaling_3d_scale = scale_3d
 
@@ -546,28 +575,38 @@ func _action(title: String, keys: Array, buttons: Array, axis := -1, side := 0) 
 
 
 func _world() -> void:
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-38, 55, 0)
-	sun.light_energy = 1.6
-	sun.light_color = Color(1.0, 0.93, 0.82)
+	var sun := _sun
+	sun.rotation_degrees = Vector3(-34, 52, 0)
+	sun.light_energy = 1.55
+	sun.light_color = Color(1.0, 0.83, 0.62)
+	sun.light_angular_distance = 0.5
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 220.0
+	sun.directional_shadow_max_distance = 260.0
 	add_child(sun)
-	var sky := ProceduralSkyMaterial.new()
-	sky.sky_top_color = Color(0.16, 0.36, 0.7)
-	sky.sky_horizon_color = Color(0.72, 0.78, 0.84)
-	sky.ground_horizon_color = Color(0.72, 0.78, 0.84)
-	sky.ground_bottom_color = Color(0.4, 0.34, 0.28)
-	var env := Environment.new()
+	var sky := ShaderMaterial.new()
+	sky.shader = load("res://shaders/sky.gdshader")
+	sky.set_shader_parameter("clouds", Canyon.noise_tex(0.008))
+	var env := _env
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
 	env.sky.sky_material = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.9
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_white = 6.0
 	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	env.ssao_enabled = true
+	env.ssao_radius = 2.0
+	env.ssao_intensity = 2.0
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.72, 0.78, 0.84)
-	env.fog_density = 0.0009
+	env.fog_light_color = Color(0.86, 0.62, 0.45)
+	env.fog_sun_scatter = 0.25
+	env.fog_density = 0.0011
 	env.fog_sky_affect = 0.0
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.12
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
