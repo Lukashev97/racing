@@ -151,7 +151,7 @@ func _initialize() -> void:
 	check(turned[true] > turned[false] * 1.15, "занос поворачивает круче обычной езды")
 
 	# x=5.5: по центру трамплина, x=2.2: одной стороной по краю
-	for x: float in [Track.RAMP_POS.x, 2.2]:
+	for x: float in [Track.RAMPS[0][1], 2.2]:
 		c = await setup(0, 0, 0)
 		c.place(Transform3D(Basis(), Vector3(x, 0.6, 110)), 10, 70)
 		var air := 0

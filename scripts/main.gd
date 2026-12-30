@@ -489,7 +489,13 @@ func _bumped(other: Car, force: float, attacking: bool, id: int) -> void:
 		if force > WALL_CRASH and car.armor <= 0.0:
 			knock.rpc(id, id, Vector3.ZERO)
 		return
-	if not attacking or other.ghost or other.armor > 0.0:
+	if other.ghost or other.armor > 0.0:
+		return
+	var off := other.global_position - car.global_position
+	if not car.grounded and off.y < -0.5:  # приземлились на крышу
+		knock.rpc(id, cars.find_key(other), off.slide(Vector3.UP).normalized() * 5.0)
+		return
+	if not attacking:
 		return
 	var need := KNOCK_NITRO if car.nitro_on and not other.nitro_on else KNOCK
 	if car.striking():
@@ -498,7 +504,7 @@ func _bumped(other: Car, force: float, attacking: bool, id: int) -> void:
 		need *= 1.6  # случайное касание соперника игрока почти не сбивает
 	need *= other.mass / car.mass  # тяжёлую машину сбить труднее
 	if force > need:
-		knock.rpc(id, cars.find_key(other), (other.global_position - car.global_position).normalized() * force * 0.5)
+		knock.rpc(id, cars.find_key(other), off.normalized() * force * 0.5)
 
 
 @rpc("any_peer", "reliable", "call_local")

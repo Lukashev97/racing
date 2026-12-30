@@ -145,7 +145,9 @@ func _initialize() -> void:
 			if c.travel > list[lead].travel:
 				lead = i
 			for j in i:
-				if not c.ghost and not list[j].ghost and c.global_position.distance_to(list[j].global_position) < 1.2:
+				var off: Vector3 = c.global_position - list[j].global_position
+				# Выше полуметра значит на крыше, а не внутри: корпус высотой 0.7 м.
+				if not c.ghost and not list[j].ghost and off.length() < 1.2 and absf(off.y) < 0.5:
 					overlap += 1
 		if lead != last:
 			swaps += 1

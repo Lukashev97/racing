@@ -12,6 +12,7 @@ func check(ok: bool, text: String) -> void:
 func _initialize() -> void:
 	var track := Track.new()
 	root.add_child(track)
+	track.ramps.clear()  # без ускорения: иначе быстрее та, что случайно заденет трамплин
 	var cars := {}
 	var laps := {}
 	var hundred := {}

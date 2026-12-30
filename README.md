@@ -26,7 +26,7 @@
 
 ## Где что
 - `scripts/car.gd`: физика; числа для настройки езды в начале файла
-- `scripts/track.gd`: трасса по точкам `POINTS`
+- `scripts/track.gd`: трасса по точкам `POINTS`, трамплины `RAMPS`
 - `cars/`: модели машин, авторы и лицензии в `cars/README.md`; собирает их `tools/build_cars.gd`
 - `scripts/main.gd`: гонка, соперники (`BOTS`: сила, полоса, агрессия), сила нокдауна (`KNOCK`) и сеть, `scripts/hud.gd`: меню и интерфейс, `scripts/gauges.gd`: миникарта и спидометр
 

@@ -66,12 +66,17 @@ func _process(_dt: float) -> void:
 		s.node.get_child(0).position.y = 1.0 + 0.12 * sin(t * 3.0 + s.side)
 
 
-## Полоса, на которую стоит свернуть сопернику за бустом, или его собственная.
+## Полоса, на которую стоит свернуть сопернику за бустом или на трамплин, или его собственная.
 func lane_for(c: Car, lane: float) -> float:
 	for s: Dictionary in spots:
 		var gap := wrapf(s.i * track.seg - c.travel, -track.length / 2, track.length / 2)
 		if gap > 6.0 and gap < 110.0 and s.wait <= 0.0 and (s.kind == NITRO and c.nitro < 0.75 or s.kind == ARMOR and c.armor <= 0.0):
 			return s.side
+	# Трамплин тоже цель, если до него недалеко перестраиваться.
+	for r: Array in Track.RAMPS:
+		var gap := wrapf(r[0] * track.seg - c.travel, -track.length / 2, track.length / 2)
+		if gap > 6.0 and gap < 110.0 and absf(r[1] - lane) < 7.0:
+			return r[1]
 	return lane
 
 

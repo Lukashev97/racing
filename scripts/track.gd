@@ -8,7 +8,8 @@ const POINTS: Array[Vector3] = [
 	Vector3(280, 14, -540), Vector3(420, 16, -430), Vector3(430, 12, -260), Vector3(540, 8, -130),
 	Vector3(720, 10, -130), Vector3(830, 14, 10), Vector3(780, 10, 190), Vector3(600, 4, 240),
 	Vector3(480, 2, 330), Vector3(330, 0, 420), Vector3(120, 0, 410), Vector3(20, 0, 300)]
-const RAMP_POS := Vector3(5.5, 0, 40)  # трамплин на правой стороне стартовой прямой
+# Трамплины: [номер сечения, место поперёк]. Дальше 120-150 м без крутых поворотов, чтобы было куда сесть.
+const RAMPS := [[27, 5.5], [70, -5.5], [128, 5.5], [512, 5.5], [560, -5.5], [632, 5.5]]
 const RAMP := Vector3(6, 1.8, 14)
 
 var n: int
@@ -18,6 +19,7 @@ var pos: PackedVector3Array
 var fwd: PackedVector3Array
 var right: PackedVector3Array
 var up: PackedVector3Array
+var ramps: Array[Transform3D] = []
 var curv: PackedFloat32Array  # со знаком, + направо, 1/м
 
 
@@ -48,6 +50,8 @@ func _init() -> void:
 		var r := fwd[i].cross(Vector3.UP).normalized().rotated(fwd[i], clampf(curv[i] * 10.0, -0.13, 0.13))
 		right.append(r)
 		up.append(r.cross(fwd[i]))
+	for p: Array in RAMPS:
+		ramps.append(pose(p[0], p[1], 0.0))
 
 
 func _ready() -> void:
@@ -55,7 +59,8 @@ func _ready() -> void:
 	_strip("left", 0, load("res://shaders/wall.gdshader"))
 	_strip("right", 1, load("res://shaders/wall.gdshader"))
 	_colliders()
-	_ramp()
+	for at in ramps:
+		_ramp(at)
 	_scenery()
 
 
@@ -143,7 +148,7 @@ func _colliders() -> void:
 			var a: Vector3 = pos[i] + right[i] * s * WIDTH / 2
 			var b: Vector3 = pos[j] + right[j] * s * WIDTH / 2
 			# Выше видимого бортика, чтобы с трамплина нельзя было улететь за трассу.
-			_quad(walls, a - up[i], a + up[i] * 9.0, b - up[j], b + up[j] * 9.0)
+			_quad(walls, a - up[i], a + up[i] * 25.0, b - up[j], b + up[j] * 25.0)
 	_body(road)
 	_body(walls)
 
@@ -172,24 +177,25 @@ func _static(sh: Shape3D, xf: Transform3D) -> void:
 
 ## Машина на трамплине?
 func on_ramp(p: Vector3) -> bool:
-	var d := p - RAMP_POS
-	return absf(d.x) < RAMP.x / 2 and absf(d.z) < RAMP.z / 2 and d.y < RAMP.y + 1.5
+	return ramps.any(func(at: Transform3D) -> bool:
+		var d := (p - at.origin) * at.basis
+		return absf(d.x) < RAMP.x / 2 and absf(d.z) < RAMP.z / 2 and absf(d.y) < RAMP.y + 1.5)
 
 
-func _ramp() -> void:
+func _ramp(at: Transform3D) -> void:
 	var h := RAMP / 2
 	var prism := ConvexPolygonShape3D.new()
 	# Въезд со стороны +Z, срез со стороны -Z.
 	prism.points = [Vector3(-h.x, 0, h.z), Vector3(h.x, 0, h.z), Vector3(-h.x, 0, -h.z), Vector3(h.x, 0, -h.z),
 		Vector3(-h.x, RAMP.y, -h.z), Vector3(h.x, RAMP.y, -h.z)]
-	_static(prism, Transform3D(Basis(), RAMP_POS))
+	_static(prism, at)
 	var pm := PrismMesh.new()
 	pm.left_to_right = 0.0
 	pm.size = Vector3(RAMP.z, RAMP.y, RAMP.x)
 	var mi := MeshInstance3D.new()
 	mi.mesh = pm
 	mi.material_override = _mat(Color(1.0, 0.55, 0.05))
-	mi.transform = Transform3D(Basis(Vector3.UP, -PI / 2), RAMP_POS + Vector3.UP * RAMP.y / 2)
+	mi.transform = at * Transform3D(Basis(Vector3.UP, -PI / 2), Vector3.UP * RAMP.y / 2)
 	add_child(mi)
 	# Светящиеся стрелки на въезде: трамплин разгоняет.
 	var chevrons: Array[Transform3D] = []
@@ -197,8 +203,8 @@ func _ramp() -> void:
 	for k in 4:
 		var z := RAMP.z / 2 - 2.2 - k * 3.1
 		for s: float in [-1.0, 1.0]:
-			var at := RAMP_POS + Vector3(s * 0.85, (RAMP.z / 2 - z) / RAMP.z * RAMP.y + 0.03, z)
-			chevrons.append(Transform3D(Basis(Vector3.RIGHT, slope) * Basis(Vector3.UP, -s * 0.7) * Basis.from_scale(Vector3(2.4, 0.04, 0.5)), at))
+			var p := Vector3(s * 0.85, (RAMP.z / 2 - z) / RAMP.z * RAMP.y + 0.03, z)
+			chevrons.append(at * Transform3D(Basis(Vector3.RIGHT, slope) * Basis(Vector3.UP, -s * 0.7) * Basis.from_scale(Vector3(2.4, 0.04, 0.5)), p))
 	var glow := _mat(Color(0.1, 0.6, 1.0))
 	glow.emission_enabled = true
 	glow.emission = Color(0.1, 0.6, 1.0)

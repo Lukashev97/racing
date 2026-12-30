@@ -33,6 +33,7 @@ const PICKUP_NITRO := 0.3  # доля бака за синий баллон
 const ARMOR_TIME := 5.0
 const ARMOR := {mass = 1.5, grip = 0.93, turn = 0.92, drift = 0.95, accel = 0.95}  # броня тяжёлая
 const TURBO_TIME := 1.6  # бесплатное нитро после трамплина
+const AIR_BEND := 0.0045  # 1/м, самый крутой изгиб, за которым машина следует в полёте
 const TURBO_KICK := 9.0  # м/с сразу на трамплине
 
 const RAY_LEN := 0.75
@@ -218,7 +219,7 @@ func _update_boosts(dt: float) -> void:
 		if armor <= 0.0:
 			_set_armor(false)
 	turbo -= dt
-	if turbo <= 0.0 and grounded and not wrecked and driver != Driver.REMOTE and track.on_ramp(global_position) and linear_velocity.z < -15.0:
+	if turbo <= 0.0 and grounded and not wrecked and driver != Driver.REMOTE and linear_velocity.dot(track.fwd[idx]) > 15.0 and track.on_ramp(global_position):
 		turbo = TURBO_TIME
 		_kick = [linear_velocity.normalized() * maxf(speed(), minf(speed() + TURBO_KICK, NITRO_SPEED * spec.top)), angular_velocity]
 
@@ -634,7 +635,10 @@ func _fly(state: PhysicsDirectBodyState3D, dt: float) -> void:
 		nitro = maxf(0.0, nitro - NITRO_DRAIN * dt)
 	# В воздухе машина сама выравнивается к горизонту.
 	var level := state.transform.basis.y.cross(Vector3.UP) * 7.0
-	level.y = -steer * 0.5
+	# Полёт слегка следует изгибу дороги, иначе после трамплина садились бы в стену.
+	var bend := clampf(track.curv[idx], -AIR_BEND, AIR_BEND) * state.linear_velocity.dot(track.fwd[idx])
+	state.linear_velocity = state.linear_velocity.rotated(Vector3.UP, -bend * dt)
+	level.y = -steer * 0.5 - bend
 	state.angular_velocity = state.angular_velocity.lerp(level, 1.0 - exp(-9.0 * dt))
 
 

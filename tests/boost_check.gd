@@ -67,21 +67,40 @@ func _initialize() -> void:
 	check(me.wrecked, "без брони тот же удар сбивает")
 
 	await wait(0.1)
-	for speed: float in [40.0, 80.0, 108.0]:
-		put(me, int((150.0 - 60.0) / main.track.seg), 5.5, speed)
-		me.resets = 0
-		me.armor = 0.0
-		me.nitro = 0.0
-		me.turbo = 0.0
-		var top := 0.0
-		var high := 0.0
-		var used := false
-		for k in 480:
+	for r: Array in Track.RAMPS:
+		var line := ""
+		var bad := ""
+		for speed: float in [40.0, 80.0, 108.0]:
+			put(me, r[0] - 5, r[1], speed)
+			me.resets = 0
+			me.armor = 0.0
+			me.nitro = 0.0
+			me.turbo = 0.0
+			var top := 0.0
+			var high := 0.0
+			var used := false
+			for k in 360:
+				await physics_frame
+				top = maxf(top, me.speed())
+				high = maxf(high, (me.global_position - main.track.pos[me.idx]).y)
+				used = used or me.turbo > 0.0
+			line += "  %d -> %d км/ч, %.1f м" % [speed * 3.6, top * 3.6, high]
+			if not used or top < minf(speed + 5.0, 108.0) or high < 2.0 or me.resets > 0 or me.wrecked or absf(me.lateral()) > 10.0:
+				bad += " на %d км/ч" % (speed * 3.6)
+		check(bad == "", "трамплин %d:%s%s" % [r[0], line, ", не вышло" + bad if bad else ""])
+	# Приземлились сопернику на крышу: он сбит, а в броне нет.
+	for shield: bool in [false, true]:
+		put(foe, 30, 0.0, 60.0)
+		foe.mercy = 0.0
+		foe.armor = 0.0
+		if shield:
+			foe.give(Pickups.ARMOR)
+		put(me, 30, 0.3, 60.0)
+		me.place(main.track.pose(30, 0.3, 3.0), 30, 60.0)
+		var hit := false
+		for k in 120:
 			await physics_frame
-			top = maxf(top, me.speed())
-			high = maxf(high, me.global_position.y)
-			used = used or me.turbo > 0.0
-		check(used and top > minf(speed + 5.0, 108.0) and me.resets == 0 and not me.wrecked and absf(me.lateral()) < 10.0,
-			"трамплин на %d км/ч: до %d км/ч, высота %.1f м, сел на дорогу" % [speed * 3.6, top * 3.6, high])
+			hit = hit or foe.wrecked
+		check(hit != shield and not me.wrecked, "прыжок на крышу: %s" % ("броня спасла" if shield else "соперник сбит"))
 	print("ИТОГ: ", "всё в порядке" if fails == 0 else "ошибок: %d" % fails)
 	quit(fails)
