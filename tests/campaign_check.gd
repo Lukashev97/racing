@@ -130,5 +130,14 @@ func _initialize() -> void:
 	main.hud.chapter_step.emit(-1)
 	check(main.chapter == 0 and main.track.chapter.ID == "canyon", "вернулись к первой главе")
 	main.to_menu()
+	C._masks = range(C.CHAPTERS.size()).map(func(_c: int) -> Array: return [7, 7, 7, 7, 7, 1])
+	check(C.owned().size() == 5 and C.owned().all(func(m: String) -> bool: return m in Specs.ORDER and C.owned().count(m) == 1), "четыре босса побеждены, все пять машин ваши: %s" % [C.owned()])
+	for ch: int in C.CHAPTERS.size():
+		main.chapter = ch
+		main.open_campaign()
+		await go(5)
+		var boss: int = -1 - C.CHAPTERS[ch].EVENTS[5].rivals[0]
+		check(main.track.chapter == C.CHAPTERS[ch] and main.cars.size() == 2 and main.cars[boss].model == C.CHAPTERS[ch].PRIZE, "глава %d: босс на машине, которую отдаёт" % (ch + 1))
+	main.to_menu()
 	print("ИТОГ: ", "всё в порядке" if fails == 0 else "ошибок: %d" % fails)
 	quit(fails)

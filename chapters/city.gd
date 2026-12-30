@@ -51,7 +51,7 @@ const EN := {
 	"Гонка на два круга. Повороты под прямым углом, асфальт мокрый": "A two-lap race. Right-angle corners on wet asphalt",
 	"Проехать 1800 м в заносе": "Drift for 1800 m",
 	"Час пик": "Rush hour",
-	"Сбить пятерых": "Knock down five",
+	"Сбить пятерых": "Knock out five",
 	"Последний свет": "Last light",
 	"Ночь заноса": "Drift night",
 	"Гонка на три круга. Занос в каждом повороте копит нитро": "A three-lap race. Drifting every corner fills your nitro",
@@ -60,7 +60,7 @@ const EN := {
 	"Дуэль с Громом": "Duel with Thunder",
 	"Один на один, три круга. Победите, и его Lamborghini Revuelto ваша": "One on one, three laps. Win and his Lamborghini Revuelto is yours",
 	"Победить Грома": "Beat Thunder",
-	"Сбить Грома": "Knock down Thunder",
+	"Сбить Грома": "Knock out Thunder",
 }
 
 static var POINTS: Array[Vector3] = _streets()
