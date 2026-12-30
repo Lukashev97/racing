@@ -61,6 +61,11 @@ func _initialize() -> void:
 	r = await duel(0.0, 0.0, 52, 9, 46, false)
 	check(not r[2], "толчок сзади без нитро не сбивает")
 
+	# То же самое, но соперник догоняет игрока.
+	for gap: float in [30.0, 14.0]:
+		r = await duel(0.3, 0.0, 45, -9, 45 + gap, false)
+		check(not r[0].wrecked and r[0].global_basis.y.y > 0.95 and r[0].speed() > 46.0, "игрока сзади на %d км/ч быстрее не сбивает: %d -> %d км/ч" % [gap * 3.6, 162, r[0].speed() * 3.6])
+
 	# Соперник рядом на прямой должен сам решиться на таран, а сбитого пощадить.
 	main.rivals = 1
 	main.play_solo()

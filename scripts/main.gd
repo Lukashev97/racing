@@ -21,6 +21,7 @@ const BOTS := [
 const KNOCK_NITRO := 6.0
 const KNOCK := 13.0
 const WALL_CRASH := 32.0
+const REAR := 2.0  # м: нападающий настолько позади середины машины, значит удар в зад
 
 var track: Track
 var cam: Camera3D
@@ -566,15 +567,21 @@ func _bumped(other: Car, force: float, attacking: bool, id: int) -> void:
 	if other.ghost or other.armor > 0.0:
 		return
 	var off := other.global_position - car.global_position
+	var player: bool = cars.find_key(other) > 0
 	if not car.grounded and off.y < -0.5:  # приземлились на крышу
+		if player:  # игрок этого не видит и увернуться не может: пролетаем сквозь него
+			car.pass_through()
+			return
 		knock.rpc(id, cars.find_key(other), off.slide(Vector3.UP).normalized() * 5.0)
 		return
 	if not attacking:
 		return
+	if player and (other.global_basis.inverse() * off).z < -REAR:
+		return  # в задний бампер игрока: толкает вперёд, но не сбивает
 	var need := KNOCK_NITRO if car.nitro_on and not other.nitro_on else KNOCK
 	if car.striking():
 		need = KNOCK_NITRO
-	elif id < 0 and cars.find_key(other) > 0:
+	elif id < 0 and player:
 		need *= 1.6  # случайное касание соперника игрока почти не сбивает
 	need *= other.mass / car.mass  # тяжёлую машину сбить труднее
 	if force > need:

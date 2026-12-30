@@ -156,6 +156,11 @@ func place(xf: Transform3D, i: int, speed := 0.0) -> void:
 	wrecked = false
 
 
+## Ненадолго становимся призраком и твердеем, только когда разъедемся.
+func pass_through() -> void:
+	_ghost_t = maxf(_ghost_t, 0.3)
+
+
 func respawn() -> void:
 	resets += 1
 	_ghost_t = GHOST_TIME

@@ -53,7 +53,7 @@ func _initialize() -> void:
 	put(me, s.i - 5, s.side, 40.0)
 	await wait(0.75)
 	check(me.armor > 4.0 and me.mass > light * 1.4 and me._shield.visible, "щит: броня %.1f с, масса %d -> %d кг" % [me.armor, light, me.mass])
-	put(foe, me.idx - 3, me.lateral(), 0.0)
+	put(foe, me.idx, me.lateral() + (2.4 if me.lateral() < 0.0 else -2.4), 0.0)
 	await wait(0.02)
 	main._bumped(me, 60.0, true, -1)
 	check(not me.wrecked, "в броне таран не сбивает")
@@ -61,7 +61,7 @@ func _initialize() -> void:
 	check(not me.wrecked, "и стена тоже")
 	await wait(5.0)
 	check(me.armor <= 0.0 and is_equal_approx(me.mass, light) and not me._shield.visible, "броня кончилась, масса прежняя")
-	put(foe, me.idx - 3, me.lateral(), 0.0)
+	put(foe, me.idx, me.lateral() + (2.4 if me.lateral() < 0.0 else -2.4), 0.0)
 	await wait(0.02)
 	main._bumped(me, 60.0, true, -1)
 	check(me.wrecked, "без брони тот же удар сбивает")
@@ -102,5 +102,15 @@ func _initialize() -> void:
 			await physics_frame
 			hit = hit or foe.wrecked
 		check(hit != shield and not me.wrecked, "прыжок на крышу: %s" % ("броня спасла" if shield else "соперник сбит"))
+	# А соперник, упавший на игрока, пролетает сквозь него.
+	me.armor = 0.0
+	put(me, 30, 0.0, 60.0)
+	put(foe, 30, 0.3, 60.0)
+	foe.place(main.track.pose(30, 0.3, 3.0), 30, 60.0)
+	var hurt := false
+	for k in 240:
+		await physics_frame
+		hurt = hurt or me.wrecked
+	check(not hurt and foe.global_position.y - me.global_position.y < 0.5, "соперник упал на крышу игрока: не сбил и не остался на ней")
 	print("ИТОГ: ", "всё в порядке" if fails == 0 else "ошибок: %d" % fails)
 	quit(fails)
