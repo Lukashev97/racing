@@ -70,6 +70,11 @@ func _initialize() -> void:
 	check(c.resets == 0, "без возвратов на трассу (%d)" % c.resets)
 	check(top * 3.6 > 320, "максимум %.0f км/ч, разгон до 100 за %.1f с" % [top * 3.6, t100])
 
+	var g: Control = main.hud._gauges
+	var box := Rect2(Vector2.ZERO, g.MAP).grow(-10.0)
+	check(Array(g._path).all(func(q: Vector2) -> bool: return box.has_point(q)), "трасса целиком помещается на миникарте")
+	check(g.on_map(t.pos[10]).y < g.on_map(t.pos[0]).y, "старт на карте смотрит вверх")
+	check(is_equal_approx(g.dial_angle(99999.0), g.START + g.SWEEP) and g.dial_angle(0.0) == g.START, "стрелка не выходит за шкалу")
 	c = await setup(-20, 0, 60)
 	c.want_nitro = true
 	c.nitro = 1.0

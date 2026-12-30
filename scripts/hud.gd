@@ -14,14 +14,13 @@ var status: Label
 var address: LineEdit
 var volume: HSlider
 var _mode: Button
-var _speed: Label
 var _board: Label
 var _place: Label
 var _lap: Label
 var _drift: Label
 var _big: Label
 var _hint: Label
-var _nitro: ProgressBar
+var _gauges: Control
 var _drift_left := 0.0
 
 
@@ -30,22 +29,12 @@ func _ready() -> void:
 	_place = _label(race, 34, Control.PRESET_TOP_LEFT, Vector2(40, 24))
 	_board = _label(race, 20, Control.PRESET_TOP_LEFT, Vector2(42, 78))
 	_board.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_speed = _label(race, 54, Control.PRESET_CENTER_TOP, Vector2(0, 14))
 	_lap = _label(race, 30, Control.PRESET_TOP_RIGHT, Vector2(-40, 24))
 	_drift = _label(race, 30, Control.PRESET_CENTER_RIGHT, Vector2(-60, -120))
 	_big = _label(race, 110, Control.PRESET_CENTER, Vector2(0, -130))
 	_hint = _label(race, 24, Control.PRESET_CENTER_BOTTOM, Vector2(0, -80))
-	_nitro = ProgressBar.new()
-	_nitro.show_percentage = false
-	_nitro.max_value = 1.0
-	_nitro.step = 0.001
-	_nitro.custom_minimum_size = Vector2(420, 14)
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(0.1, 0.65, 1.0)
-	_nitro.add_theme_stylebox_override("fill", fill)
-	race.add_child(_nitro)
-	_nitro.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_nitro.position += Vector2(0, 92)
+	_gauges = preload("res://scripts/gauges.gd").new()
+	race.add_child(_gauges)
 	_build_menu()
 
 
@@ -138,10 +127,9 @@ func _button(box: Control, text: String, action: Callable) -> Button:
 
 func update_race(car: Car, place: int, total: int, lap: int, laps: int, time: float, big: String, hint: String, board: String, dt: float) -> void:
 	_board.text = board
-	_speed.text = "%d км/ч" % roundi(car.speed() * 3.6)
+	_gauges.show_race(car, car.rivals, dt)
 	_place.text = "%d/%d МЕСТО" % [place, total] if total > 1 else ""
 	_lap.text = "%d/%d КРУГ\n%s" % [clampi(lap, 1, laps), laps, clock(time)]
-	_nitro.value = car.nitro
 	_big.text = big
 	_big.add_theme_font_size_override("font_size", 110 if big.length() < 9 else 56)
 	_hint.text = hint
