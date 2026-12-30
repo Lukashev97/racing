@@ -119,7 +119,7 @@ func _initialize() -> void:
 	check(main.event.is_empty(), "закрытый заезд не запускается")
 	C._masks[0][5] = 1
 	check(C.is_open(1, 0) and not C.is_open(1, 1) and not C.is_open(1, 5), "победа над Штормом открыла первый заезд")
-	C._masks[1] = [7, 1, 1, 1, 1, 0]
+	C._masks[1] = [7, 7, 1, 1, 1, 0]
 	check(C.is_open(1, 5), "Гром открыт: звёзд %d" % C.total(1, false))
 	await go(5)
 	check(main.cars.size() == 2 and main.cars[-3].model == "revuelto", "дуэль: только Гром на своём Revuelto")
