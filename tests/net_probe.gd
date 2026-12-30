@@ -1,6 +1,10 @@
 extends SceneTree
 ## Одна сторона сетевой проверки, запускается из net_check.py.
 func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--as="):  # притвориться другой версией
+			ProjectSettings.set_setting("application/config/version", a.get_slice("=", 1))
+	create_timer(30.0).timeout.connect(quit)
 	var main: Node = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	var hosting := "--host" in OS.get_cmdline_user_args()
@@ -12,6 +16,14 @@ func _initialize() -> void:
 	while true:
 		await physics_frame
 		k += 1
+		if "--versions" in OS.get_cmdline_user_args():
+			var text: String = main.hint + main.hud.status.text
+			if "разные" in text or main.cars.size() == 6:
+				print("VERSIONS ", text)
+				await create_timer(0.5).timeout
+				quit()
+				return
+			continue
 		if main.cars.size() == 6:
 			started = true
 			knocks = main.knocks

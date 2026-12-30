@@ -2,7 +2,12 @@
 
 Аркадные гонки на Godot 4.8. Готовы этапы 1-2: управление, серая трасса, четыре соперника, нокдауны, игра по сети вдвоём.
 
-Запуск: `/Applications/Godot.app/Contents/MacOS/Godot --path ~/Desktop/projects/racing`
+Скачать: [последний выпуск](https://github.com/Lukashev97/racing/releases/latest). Дальше игра обновляется сама.
+
+- **Windows:** распаковать `Racing-Windows.zip`, запустить `Racing.exe`. На предупреждении SmartScreen: «Подробнее», «Выполнить в любом случае».
+- **Mac:** распаковать `Racing-macOS.zip`, открыть. Если macOS не пускает: Системные настройки, «Конфиденциальность и безопасность», «Всё равно открыть».
+
+Запуск из исходников: `/Applications/Godot.app/Contents/MacOS/Godot --path ~/Desktop/projects/racing`
 
 Экран: `F`, `F11` или кнопка в меню переключает полный экран и окно, выбор запоминается.
 
@@ -13,6 +18,12 @@
 В одной Wi-Fi сети этого достаточно. Через интернет нужен Tailscale у обоих (вводить адрес `100.x.x.x`)
 или проброс UDP-порта 7777 на роутере хоста. Версии игры должны совпадать.
 
+## Обновления
+Выпустить версию: `tools/release.sh 0.4.0 "Что нового"`. GitHub проверит игру, соберёт её и опубликует выпуск.
+Игра при запуске читает `manifest.json` из последнего выпуска, скачивает `.pck`, сверяет SHA-256 и
+подключает его при следующем запуске (`scripts/updater.gd`, `scripts/boot.gd`). Если новая версия дважды
+не дошла до меню, игра откатывается. После смены версии Godot или правки `boot.gd` игру нужно скачать целиком.
+
 ## Где что
 - `scripts/car.gd`: физика; числа для настройки езды в начале файла
 - `scripts/track.gd`: трасса по точкам `POINTS`
@@ -22,5 +33,7 @@
 - `Godot --headless --path . --fixed-fps 120 -s tests/drive_check.gd`: езда, занос, прыжок, стены
 - `Godot --headless --path . --fixed-fps 120 -s tests/race_check.gd`: соперники и нокдауны (в конце можно добавить `-- --me=1.06`: сила игрока)
 - `Godot --path . -s tests/fps.gd`: частота кадров
+- `python3 tests/update_check.py`: обновление и откат
+- `python3 tests/net_check.py versions`: разные версии не соединяются
 - `python3 tests/net_check.py 60`: две копии игры с задержкой 60 мс
 - `Godot --path . -s tests/shots.gd -- --out=/папка`: кадры игры

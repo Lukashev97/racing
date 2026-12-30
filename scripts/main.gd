@@ -72,6 +72,9 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(func() -> void: hud.status.text = "Подключено, ждём старт")
 	multiplayer.connection_failed.connect(func() -> void: to_menu("Не удалось подключиться"))
 	multiplayer.server_disconnected.connect(func() -> void: to_menu("Друг вышел из игры"))
+	var mp := multiplayer as SceneMultiplayer
+	mp.auth_callback = _check_version
+	mp.peer_authenticating.connect(func(id: int) -> void: mp.send_auth(id, _version().to_utf8_buffer()))
 	_read_args()
 
 
@@ -118,6 +121,7 @@ func set_fullscreen(on: bool, save := true) -> void:
 	hud.show_mode(on)
 	if save:
 		var file := ConfigFile.new()
+		file.load(SETTINGS)
 		file.set_value("screen", "fullscreen", on)
 		file.save(SETTINGS)
 
@@ -186,6 +190,23 @@ func _my_addresses() -> PackedStringArray:
 		if a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254."):
 			out.append(a)
 	return out
+
+
+func _version() -> String:
+	return str(ProjectSettings.get_setting("application/config/version"))
+
+
+## До начала игры обмениваемся версиями: разные версии не понимают друг друга.
+func _check_version(id: int, data: PackedByteArray) -> void:
+	var theirs := data.slice(0, 20).get_string_from_utf8()
+	if theirs == _version():
+		(multiplayer as SceneMultiplayer).complete_auth(id)
+		return
+	var text := "Версии игры разные: у друга %s, у вас %s. Обновитесь" % [theirs, _version()]
+	if multiplayer.is_server():
+		hint = text
+	else:
+		to_menu.call_deferred(text)
 
 
 func _peer_joined(id: int) -> void:

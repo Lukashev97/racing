@@ -87,7 +87,7 @@ func _build_menu() -> void:
 	menu.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 14)
+	box.add_theme_constant_override("separation", 10)
 	box.custom_minimum_size.x = 460
 	center.add_child(box)
 	var title := _label(box, 64, Control.PRESET_TOP_LEFT, Vector2.ZERO)
@@ -103,6 +103,7 @@ func _build_menu() -> void:
 	_button(box, "Подключиться", func() -> void: join.emit(address.text))
 	_mode = _button(box, "", func() -> void: fullscreen.emit())
 	_button(box, "Выйти из игры", func() -> void: get_tree().quit())
+	box.add_child(preload("res://scripts/updater.gd").new())
 	status = _label(box, 20, Control.PRESET_TOP_LEFT, Vector2.ZERO)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var keys := _label(box, 18, Control.PRESET_TOP_LEFT, Vector2.ZERO)
@@ -114,7 +115,7 @@ func _build_menu() -> void:
 func _button(box: Control, text: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size.y = 52
+	b.custom_minimum_size.y = 48
 	b.add_theme_font_size_override("font_size", 24)
 	b.pressed.connect(action)
 	box.add_child(b)
