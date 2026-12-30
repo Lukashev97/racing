@@ -140,3 +140,4 @@ if __name__ == "__main__":
     save("blowoff", fade([v * min(1, i / 500) * exp(-i / R / .09) * (1 + .5 * sin(2 * pi * (34 - 30 * i / R) * i / R)) for i, v in enumerate(band(3100, .7)[:int(R * .45)])], 800), .7)
     for car, voice in ENGINES.items():  # после общих звуков, чтобы те не менялись
         for name, rpm in LAYERS if voice else (): save(f"engine_{name}_{car}", engine(rpm, **voice), .7)
+    save("pickup", fade([sum(sin(2 * pi * f * t) * exp(-(t - a) / .09) * min(1, (t - a) / .004) for f, a in ((880, 0), (1320, .07), (1760, .14)) if t > a) for t in (i / R for i in range(int(R * .45)))], 800), .55)

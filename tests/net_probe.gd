@@ -10,6 +10,7 @@ func _initialize() -> void:
 	var hosting := "--host" in OS.get_cmdline_user_args()
 	var k := 0
 	var knocks := 0
+	var takes := 0
 	var fired := false
 	var started := false
 	var quit_at := 0.0
@@ -29,6 +30,7 @@ func _initialize() -> void:
 				print("CARS ", main.cars.keys().map(func(id: int) -> String: return "%s:%s:%s" % [mini(id, 2), main.cars[id].model, main.cars[id].paint]))
 			started = true
 			knocks = main.knocks
+			takes = main.takes
 			# По нокдауну с каждой стороны: друг сбивает соперника, потом хост сбивает друга.
 			var pal: int = main.multiplayer.get_peers()[0] if hosting else main.multiplayer.get_unique_id()
 			var near := -1
@@ -46,10 +48,10 @@ func _initialize() -> void:
 					var p := c.global_position
 					print("P %.4f %d %d %.3f %.3f %.3f %.2f %.1f" % [Time.get_unix_time_from_system(), id, int(c.driver != Car.Driver.REMOTE), p.x, p.y, p.z, main.clock, c.speed()])
 		if hosting and started and main.clock > 14.0:
-			print("RTT %.0f KNOCKS %d" % [main.rtt * 1000, knocks])
+			print("RTT %.0f KNOCKS %d TAKES %d" % [main.rtt * 1000, knocks, main.takes])
 			quit()
 			return
 		if not hosting and started and main.me == null:
-			print("RTT %.0f KNOCKS %d MENU %s" % [main.rtt * 1000, knocks, main.hud.status.text])
+			print("RTT %.0f KNOCKS %d TAKES %d MENU %s" % [main.rtt * 1000, knocks, takes, main.hud.status.text])
 			quit()
 			return

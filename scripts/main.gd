@@ -40,6 +40,8 @@ var _env := Environment.new()
 var fast := false
 var _count := 0
 var knocks := 0  # всего нокдаунов за гонку
+var takes := 0  # всего подобрано бустов
+var pickups := Pickups.new()
 var news := ""
 var news_t := 0.0
 var bot_test := false  # запуск с --bot: машину ведёт автопилот
@@ -62,6 +64,10 @@ func _ready() -> void:
 	_world()
 	track = Track.new()
 	add_child(track)
+	pickups.track = track
+	pickups.cars = cars
+	pickups.touched.connect(func(id: int, spot: int) -> void: take.rpc(id, spot))
+	add_child(pickups)
 	cam = preload("res://scripts/chase_cam.gd").new()
 	add_child(cam)
 	var layer := CanvasLayer.new()
@@ -411,6 +417,7 @@ func start_race(ids: Array, models: Array) -> void:
 		car.track = track
 		car.driver = Car.Driver.REMOTE
 		car.rivals = cars
+		car.pickups = pickups
 		car.model = models[k]
 		car.color = Specs.CARS[car.model].color
 		if models.find(car.model) != k and ids[k] < 0 or models.count(car.model) > 1 and ids[k] > 1:
@@ -455,6 +462,8 @@ func _clear_cars() -> void:
 	cars.clear()
 	finished.clear()
 	knocks = 0
+	takes = 0
+	pickups.reset()
 	news_t = 0.0
 	me = null
 	cam.car = null
@@ -477,10 +486,10 @@ func _bumped(other: Car, force: float, attacking: bool, id: int) -> void:
 	if car.driver == Car.Driver.REMOTE or car.wrecked:
 		return
 	if other == null:
-		if force > WALL_CRASH:
+		if force > WALL_CRASH and car.armor <= 0.0:
 			knock.rpc(id, id, Vector3.ZERO)
 		return
-	if not attacking or other.ghost:
+	if not attacking or other.ghost or other.armor > 0.0:
 		return
 	var need := KNOCK_NITRO if car.nitro_on and not other.nitro_on else KNOCK
 	if car.striking():
@@ -511,6 +520,19 @@ func knock(by: int, victim: int, push: Vector3) -> void:
 		_say("НОКДАУН! " + v.title)
 	elif v == me:
 		_say("Вас сбил " + a.title)
+
+
+@rpc("any_peer", "reliable", "call_local")
+func take(id: int, spot: int) -> void:
+	if not _owns(multiplayer.get_remote_sender_id(), id) or spot < 0 or spot >= pickups.spots.size():
+		return
+	if cars[id].global_position.distance_to(pickups.spots[spot].node.global_position) > 60.0:
+		return
+	takes += 1
+	pickups.take(spot)
+	cars[id].give(pickups.spots[spot].kind)
+	if cars[id] == me:
+		hud.show_boost("НИТРО +%d%%" % roundi(Car.PICKUP_NITRO * 100.0) if pickups.spots[spot].kind == Pickups.NITRO else "")
 
 
 func _say(text: String) -> void:

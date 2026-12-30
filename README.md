@@ -38,6 +38,7 @@
 - `Godot --headless --path . --fixed-fps 120 -s tests/drive_check.gd`: езда, занос, прыжок, стены
 - `Godot --headless --path . --fixed-fps 120 -s tests/race_check.gd`: соперники и нокдауны (в конце можно добавить `-- --me=1.06`: сила игрока)
 - `tests/cars_check.gd` и `tests/wreck_check.gd` так же: машины равны по кругу, сбитые не уходят под дорогу
+- `tests/boost_check.gd` так же: баллоны, броня и трамплин (сами бусты в `scripts/pickups.gd`, их сила в начале `scripts/car.gd`)
 - `Godot --path . -s tests/fps.gd`: частота кадров
 - `python3 tests/sound_check.py` и `Godot --headless --path . -s tests/audio_check.gd`: звуки и громкость гонки
 - `python3 tests/update_check.py`: обновление и откат

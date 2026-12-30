@@ -29,6 +29,12 @@ const RESPAWN_SPEED := 45.0
 const WRECK_TIME := 2.0  # сколько сбитая машина кувыркается
 const GHOST_TIME := 2.0  # сколько после возврата её нельзя задеть
 
+const PICKUP_NITRO := 0.3  # доля бака за синий баллон
+const ARMOR_TIME := 8.0
+const ARMOR := {mass = 1.5, grip = 0.93, turn = 0.92, drift = 0.95, accel = 0.95}  # броня тяжёлая
+const TURBO_TIME := 1.6  # бесплатное нитро после трамплина
+const TURBO_KICK := 9.0  # м/с сразу на трамплине
+
 const RAY_LEN := 0.75
 const SPRING := 45000.0
 const DAMPING := 4800.0
@@ -55,6 +61,9 @@ var drifting := false
 var drift_dir := 0.0
 var drift_m := 0.0  # длина текущего заноса, метры
 var grounded := false
+var armor := 0.0  # секунд брони осталось: сбить нельзя, но машина тяжелее
+var turbo := 0.0  # секунд ускорения с трамплина
+var pickups: Pickups
 var slip := 0.0
 var idx := 0
 var travel := 0.0  # путь по трассе от линии старта, метры
@@ -105,6 +114,7 @@ var _wheel_at: Array[Vector3] = []  # где колёса у модели; фи�
 var _wheel_r := 0.35
 var _smoke: Array[GPUParticles3D] = []
 var _flames: Array[MeshInstance3D] = []
+var _shield: MeshInstance3D
 var _hull: CollisionShape3D
 var _hull_full := AABB()  # кузов вместе с колёсами
 var _comp := [0.0, 0.0, 0.0, 0.0]
@@ -181,6 +191,38 @@ func reward() -> void:
 		_kick = [v_pre, angular_velocity]
 
 
+## Подобрала буст. Вызывается на всех компьютерах, поэтому броню видят все.
+func give(kind: int) -> void:
+	audio.shot("pickup", -7.0, 1.0 if kind == Pickups.NITRO else 0.75)
+	if kind == Pickups.NITRO:
+		nitro = minf(1.0, nitro + PICKUP_NITRO)
+	else:
+		armor = ARMOR_TIME
+		_set_armor(true)
+
+
+func _set_armor(on: bool) -> void:
+	spec = Specs.CARS[model]
+	if on:
+		spec = spec.duplicate()
+		for k: String in ARMOR:
+			spec[k] *= ARMOR[k]
+	mass = 1400.0 * spec.mass
+	_shield.visible = on
+
+
+func _update_boosts(dt: float) -> void:
+	if armor > 0.0:
+		armor -= dt
+		_shield.visible = armor > 2.0 or fmod(armor, 0.3) > 0.12  # мигает перед концом
+		if armor <= 0.0:
+			_set_armor(false)
+	turbo -= dt
+	if turbo <= 0.0 and grounded and not wrecked and driver != Driver.REMOTE and track.on_ramp(global_position) and linear_velocity.z < -15.0:
+		turbo = TURBO_TIME
+		_kick = [linear_velocity.normalized() * maxf(speed(), minf(speed() + TURBO_KICK, NITRO_SPEED * spec.top)), angular_velocity]
+
+
 func speed() -> float:
 	return linear_velocity.length()
 
@@ -191,6 +233,7 @@ func _physics_process(dt: float) -> void:
 	mercy -= dt
 	_update_ghost(dt)
 	_update_hull()
+	_update_boosts(dt)
 	if wrecked and driver != Driver.REMOTE:
 		_wreck_t -= dt
 		if _wreck_t <= 0.0:
@@ -351,7 +394,7 @@ func _plan_ram(sp: float, dt: float) -> void:
 	ids.reverse()  # у игроков id положительные, поэтому они первые в списке целей
 	for id: int in ids:
 		var o: Car = rivals[id]
-		if o == self or o.ghost or o.mercy > 0.0:
+		if o == self or o.ghost or o.mercy > 0.0 or o.armor > 0.0:
 			continue
 		var gap := _gap_to(o)
 		var lat := o.lateral()
@@ -382,7 +425,7 @@ func _choose_lane(sp: float, dt: float) -> void:
 	if _ram != null:
 		_blocked = false
 		return
-	var want := bot_side
+	var want := pickups.lane_for(self, bot_side) if pickups else bot_side
 	var my := lateral()
 	_blocked = false
 	for o: Car in rivals.values():
@@ -513,8 +556,8 @@ func _drive(state: PhysicsDirectBodyState3D, n: Vector3, dt: float) -> void:
 	var sp := v.length()
 	var vf := v.dot(f)
 
-	nitro_on = want_nitro and nitro > 0.0 and not locked and (nitro_on or nitro > 0.08)
-	if nitro_on:
+	nitro_on = turbo > 0.0 or want_nitro and nitro > 0.0 and not locked and (nitro_on or nitro > 0.08)
+	if nitro_on and turbo <= 0.0:
 		nitro = maxf(0.0, nitro - NITRO_DRAIN * dt)
 	_update_drift(vf, sp, dt)
 
@@ -585,8 +628,8 @@ func _update_drift(vf: float, sp: float, dt: float) -> void:
 
 func _fly(state: PhysicsDirectBodyState3D, dt: float) -> void:
 	drifting = false
-	nitro_on = want_nitro and nitro_on and nitro > 0.0
-	if nitro_on:
+	nitro_on = turbo > 0.0 or want_nitro and nitro_on and nitro > 0.0
+	if nitro_on and turbo <= 0.0:
 		nitro = maxf(0.0, nitro - NITRO_DRAIN * dt)
 	# В воздухе машина сама выравнивается к горизонту.
 	var level := state.transform.basis.y.cross(Vector3.UP) * 7.0
@@ -669,6 +712,17 @@ func _build_visual() -> void:
 		add_child(tag)
 		_tag = tag
 	_sparks = _make_sparks()
+	_shield = MeshInstance3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = 1.0
+	ball.height = 2.0
+	ball.material = ShaderMaterial.new()
+	ball.material.shader = load("res://shaders/armor.gdshader")
+	_shield.mesh = ball
+	_shield.scale = Vector3(1.5, 1.05, 2.9)
+	_shield.visible = false
+	_shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_body.add_child(_shield)
 	var scene: Node3D = load("res://cars/%s.glb" % model).instantiate()
 	var shell: MeshInstance3D = scene.get_node("body")
 	scene.remove_child(shell)

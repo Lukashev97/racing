@@ -37,6 +37,9 @@ picks = [next((l for l in o.splitlines() if l.startswith("CARS")), "?") for o in
 print("   машины:", picks[0][5:])
 if picks[0] != picks[1] or f"1:{cars[0]}:" not in picks[0] or f"2:{cars[1]}:" not in picks[0]: bad = True; print("   ОШИБКА: у друга", picks[1])
 print("   нокдаунов видно: хост", kn[0], "клиент", kn[1])
+tk = [int(o.split("TAKES ")[1].split()[0]) if "TAKES " in o else -9 for o in outs]
+bad |= min(tk) < 1 or abs(tk[0] - tk[1]) > 1  # последний буст мог быть ещё в пути
+print("   бустов подобрано: хост", tk[0], "клиент", tk[1])
 for i in sorted(seen):
     o = own.get(i, []); ts = [t for t, _ in o]; errs = []
     for t, p in seen[i]:

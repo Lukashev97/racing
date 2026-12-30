@@ -170,6 +170,12 @@ func _static(sh: Shape3D, xf: Transform3D) -> void:
 	add_child(body)
 
 
+## Машина на трамплине?
+func on_ramp(p: Vector3) -> bool:
+	var d := p - RAMP_POS
+	return absf(d.x) < RAMP.x / 2 and absf(d.z) < RAMP.z / 2 and d.y < RAMP.y + 1.5
+
+
 func _ramp() -> void:
 	var h := RAMP / 2
 	var prism := ConvexPolygonShape3D.new()
@@ -185,6 +191,19 @@ func _ramp() -> void:
 	mi.material_override = _mat(Color(1.0, 0.55, 0.05))
 	mi.transform = Transform3D(Basis(Vector3.UP, -PI / 2), RAMP_POS + Vector3.UP * RAMP.y / 2)
 	add_child(mi)
+	# Светящиеся стрелки на въезде: трамплин разгоняет.
+	var chevrons: Array[Transform3D] = []
+	var slope := atan2(RAMP.y, RAMP.z)
+	for k in 4:
+		var z := RAMP.z / 2 - 2.2 - k * 3.1
+		for s: float in [-1.0, 1.0]:
+			var at := RAMP_POS + Vector3(s * 0.85, (RAMP.z / 2 - z) / RAMP.z * RAMP.y + 0.03, z)
+			chevrons.append(Transform3D(Basis(Vector3.RIGHT, slope) * Basis(Vector3.UP, -s * 0.7) * Basis.from_scale(Vector3(2.4, 0.04, 0.5)), at))
+	var glow := _mat(Color(0.1, 0.6, 1.0))
+	glow.emission_enabled = true
+	glow.emission = Color(0.1, 0.6, 1.0)
+	glow.emission_energy_multiplier = 2.5
+	_boxes(chevrons, glow)
 
 
 func _mat(c: Color) -> StandardMaterial3D:

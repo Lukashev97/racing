@@ -33,6 +33,9 @@ func setup(i: int, side: float, speed: float) -> Car:
 func pad(speed: float) -> Car:
 	var c := await setup(0, 0, 0)
 	c.place(Transform3D(Basis(), Vector3(0, -99.4, 0)), 0, speed)
+	if c.armor > 0.0:  # осталась с прошлого заезда
+		c.armor = 0.0
+		c._set_armor(false)
 	await ticks(3)
 	return c
 

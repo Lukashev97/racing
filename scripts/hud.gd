@@ -24,6 +24,9 @@ var _drift: Label
 var _big: Label
 var _hint: Label
 var _gauges: Control
+var _boost: Label
+var _boost_text := ""
+var _boost_left := 0.0
 var _drift_left := 0.0
 var _car_title: Label
 var _car_note: Label
@@ -40,6 +43,7 @@ func _ready() -> void:
 	_drift = _label(race, 30, Control.PRESET_CENTER_RIGHT, Vector2(-60, -120))
 	_big = _label(race, 110, Control.PRESET_CENTER, Vector2(0, -130))
 	_hint = _label(race, 24, Control.PRESET_CENTER_BOTTOM, Vector2(0, -80))
+	_boost = _label(race, 30, Control.PRESET_CENTER_BOTTOM, Vector2(400, -120))
 	_gauges = preload("res://scripts/gauges.gd").new()
 	race.add_child(_gauges)
 	_build_menu()
@@ -121,7 +125,7 @@ func _build_menu() -> void:
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var keys := _label(box, 18, Control.PRESET_TOP_LEFT, Vector2.ZERO)
 	keys.add_theme_color_override("font_color", Color(0.85, 0.87, 0.9))
-	keys.text = "Влево и вправо: выбрать машину\nWASD или стрелки: езда\nПробел в повороте: занос    Shift: нитро\nR: вернуться на трассу    Enter: рестарт    Esc: меню    F: экран    M: звук\n\nГеймпад: RT газ, LT тормоз, X занос, A нитро, Y возврат"
+	keys.text = "Влево и вправо: выбрать машину\nWASD или стрелки: езда\nПробел в повороте: занос    Shift: нитро\nR: вернуться на трассу    Enter: рестарт    Esc: меню    F: экран    M: звук\n\nГеймпад: RT газ, LT тормоз, X занос, A нитро, Y возврат\nСиний баллон: нитро    Зелёный щит: броня    Трамплин: ускорение"
 	first.grab_focus()
 	_build_garage()
 
@@ -218,11 +222,26 @@ func update_race(car: Car, place: int, total: int, lap: int, laps: int, time: fl
 	_big.text = big
 	_big.add_theme_font_size_override("font_size", 110 if big.length() < 9 else 56)
 	_hint.text = hint
+	_boost_left -= dt
+	var lines := PackedStringArray()
+	if car.turbo > 0.0:
+		lines.append("УСКОРЕНИЕ!")
+	elif _boost_left > 0.0 and _boost_text != "":
+		lines.append(_boost_text)
+	if car.armor > 0.0:
+		lines.append("БРОНЯ %d с" % ceili(car.armor))
+	_boost.text = "\n".join(lines)
+	_boost.add_theme_color_override("font_color", Color(0.45, 1.0, 0.55) if car.armor > 0.0 else Color(0.5, 0.85, 1.0))
 	if car.drifting:
 		_drift_left = 1.5
 		_drift.text = "ЗАНОС\n%d м" % roundi(car.drift_m)
 	_drift_left -= dt
 	_drift.modulate.a = clampf(_drift_left * 2.0, 0, 1)
+
+
+func show_boost(text: String) -> void:
+	_boost_text = text
+	_boost_left = 1.2
 
 
 func show_graphics(fast: bool) -> void:
