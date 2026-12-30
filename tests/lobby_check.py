@@ -2,7 +2,7 @@
 import os, subprocess, sys, time
 G = os.environ.get("GODOT", "/Applications/Godot.app/Contents/MacOS/Godot")
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-def run(*a): return subprocess.Popen([G, "--headless", "--path", root, "-s", "tests/lobby_probe.gd", "--", *a, "--bot"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+def run(*a): return subprocess.Popen([G, "--headless", "--path", root, "-s", "tests/lobby_probe.gd", "--", *a, "--bot", "--port=7791"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 ps = [run("--host", "--car=one1")]; time.sleep(3); ps.append(run("--join=127.0.0.1", "--car=p72"))
 outs = []
 for p in ps:

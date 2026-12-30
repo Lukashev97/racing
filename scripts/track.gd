@@ -128,8 +128,8 @@ func _strip(label: String, side: int, shader: Shader) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
 	mat.set_shader_parameter("grain", Canyon.noise_tex(0.012))
-	if side < 0:
-		mat.set_shader_parameter("bumps", Canyon.noise_tex(0.05, true))
+	mat.set_shader_parameter("stones", Canyon.noise_tex(0.045, false, false, true))
+	mat.set_shader_parameter("bumps", Canyon.noise_tex(0.045, true, false, true))
 	mesh.surface_set_material(0, mat)
 	var mi := MeshInstance3D.new()
 	mi.name = label

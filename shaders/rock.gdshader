@@ -2,6 +2,7 @@ shader_type spatial;
 // Песчаник: слои по высоте, на пологих местах песок.
 uniform sampler2D grain : hint_default_white, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D bumps : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D cracks : hint_default_black, repeat_enable, filter_linear_mipmap_anisotropic;
 varying vec3 wp;
 varying vec3 wn;
 void vertex() {
@@ -30,6 +31,17 @@ void fragment() {
 	rock = mix(rock, vec3(0.2, 0.065, 0.035), smoothstep(0.44, 0.3, thin) * 0.55);
 	rock *= 0.55 + 0.8 * g;
 	rock *= 0.78 + 0.44 * fine;
+	// Тёмные щели между слоями, вертикальные промоины и «пустынный загар».
+	float pure = smoothstep(0.0, 0.3, abs(abs(n.x) - abs(n.z)));  // на стыке двух проекций узор гаснет, иначе виден шов
+	const vec2 KC = vec2(0.03, 0.1);
+	float slit = textureGrad(cracks, wall * KC, wdx * KC, wdy * KC).r;
+	rock *= 1.0 - 0.55 * smoothstep(0.62, 0.86, slit) * pure;
+	const vec2 KF = vec2(0.16, 0.3);
+	float chip = textureGrad(cracks, wall * KF, wdx * KF, wdy * KF).r;
+	rock *= 1.0 - 0.35 * smoothstep(0.6, 0.85, chip) * pure;
+	const vec2 KD = vec2(0.05, 0.006);
+	float drip = textureGrad(grain, wall * KD + 0.3, wdx * KD, wdy * KD).r;
+	rock = mix(rock, rock * vec3(0.5, 0.44, 0.45), smoothstep(0.55, 0.78, drip) * 0.5 * pure);
 	vec3 sand = mix(vec3(0.47, 0.25, 0.12), vec3(0.6, 0.36, 0.2), big) * (0.75 + 0.5 * fine);
 	ALBEDO = mix(rock, sand, smoothstep(0.72, 0.9, n.y + 0.25 * (g - 0.5)));
 	ROUGHNESS = 0.95;

@@ -2,10 +2,9 @@ extends Node3D
 ## Гонка целиком: меню, старт, круги, места и сеть.
 ## Каждый игрок сам считает свою машину и рассылает её состояние; старт даёт хост.
 
-const PORT := 7777
 const LAPS := 3
 const SETTINGS := "user://settings.cfg"
-const MAX_PIXELS := 2.6e6  # больше точек 3D не рисуем, остальное дотягивает масштабирование
+const MAX_PIXELS := 3.0e6  # больше точек 3D не рисуем, остальное дотягивает масштабирование
 const FAST_PIXELS := 1.3e6
 const COUNTDOWN := 3.5
 const SPARE := "w1"  # когда машин не хватает на всех, повторяем эту: её кузов можно перекрасить
@@ -45,6 +44,7 @@ var pickups := Pickups.new()
 var news := ""
 var news_t := 0.0
 var bot_test := false  # запуск с --bot: машину ведёт автопилот
+var port := 7777  # запуск с --port=: проверки не мешают открытой игре
 var fake_lag := 0.0  # запуск с --lag=80: искусственная задержка приёма, мс
 var _tick := 0
 var _online := false
@@ -116,6 +116,8 @@ func _read_args() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a == "--bot":
 			bot_test = true
+		elif a.begins_with("--port="):
+			port = a.get_slice("=", 1).to_int()
 		elif a.begins_with("--lag="):
 			fake_lag = a.get_slice("=", 1).to_float() / 1000.0
 		elif a.begins_with("--car=") and a.get_slice("=", 1) in Specs.CARS:
@@ -279,8 +281,8 @@ func set_fast(on: bool) -> void:
 	_env.glow_enabled = not on
 	_sun.directional_shadow_max_distance = 110.0 if on else 260.0
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if on else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	get_window().msaa_3d = Viewport.MSAA_DISABLED if on else Viewport.MSAA_2X
-	get_window().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if on else Viewport.SCREEN_SPACE_AA_DISABLED
+	get_window().msaa_3d = Viewport.MSAA_DISABLED if on else Viewport.MSAA_4X
+	get_window().screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
 	hud.show_graphics(on)
 	_fit_render()
 
@@ -305,8 +307,8 @@ func play_host() -> void:
 	_load_garage()
 	_close_net()
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_server(PORT, 1) != OK:
-		hud.status.text = "Порт %d занят: игра уже запущена?" % PORT
+	if peer.create_server(port, 1) != OK:
+		hud.status.text = "Порт %d занят: игра уже запущена?" % port
 		return
 	multiplayer.multiplayer_peer = peer
 	_online = true
@@ -321,7 +323,7 @@ func play_join(address: String) -> void:
 		hud.status.text = "Введите IP-адрес друга"
 		return
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_client(address, PORT) != OK:
+	if peer.create_client(address, port) != OK:
 		hud.status.text = "Не получилось открыть этот адрес"
 		return
 	multiplayer.multiplayer_peer = peer

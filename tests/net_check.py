@@ -4,14 +4,14 @@ G = "/Applications/Godot.app/Contents/MacOS/Godot"
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 lag = float(sys.argv[1]) if sys.argv[1:] and sys.argv[1] != "versions" else 0
 if "versions" in sys.argv:  # разные версии игры не должны соединяться
-    ps = [subprocess.Popen([G, "--headless", "--path", root, "-s", "tests/net_probe.gd", "--", *a, "--bot", "--versions"], stdout=subprocess.PIPE, text=True)
+    ps = [subprocess.Popen([G, "--headless", "--path", root, "-s", "tests/net_probe.gd", "--", *a, "--bot", "--versions", "--port=7792"], stdout=subprocess.PIPE, text=True)
           for a in (["--host", "--as=0.3.0"], ["--join=127.0.0.1", "--as=0.4.0"])]
     outs = [p.communicate(timeout=40)[0] for p in ps]
     for o in outs: print("  ", *[l for l in o.splitlines() if l.startswith("VERSIONS")])
     ok = all("разные" in o for o in outs); print("разные версии:", "в порядке" if ok else "ОШИБКА"); sys.exit(not ok)
 def run(arg, car):
     log = tempfile.TemporaryFile("w+")  # не канал: он переполняется, и игра замирает
-    return log, subprocess.Popen([G, "--headless", "--path", root, "-s", "tests/net_probe.gd", "--", arg, f"--car={car}", "--bot", f"--lag={lag}"],
+    return log, subprocess.Popen([G, "--headless", "--path", root, "-s", "tests/net_probe.gd", "--", arg, f"--car={car}", "--bot", f"--lag={lag}", "--port=7793"],
                             stdout=log, stderr=subprocess.STDOUT, text=True)
 cars = sys.argv[2:4] or ["one1", "p72"]  # машины хоста и друга
 host = run("--host", cars[0]); time.sleep(1.5); client = run("--join=127.0.0.1", cars[1])

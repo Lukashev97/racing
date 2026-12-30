@@ -152,21 +152,32 @@ func _block(at: Vector2i) -> Array:
 	return arr
 
 
-static func noise_tex(freq: float, normal := false, ridged := false) -> NoiseTexture2D:
+static var _made := {}  # одинаковые текстуры считаем один раз
+
+
+static func noise_tex(freq: float, normal := false, ridged := false, stones := false) -> NoiseTexture2D:
+	var key := [freq, normal, ridged, stones]
+	if _made.has(key) and _made[key].get_ref():
+		return _made[key].get_ref()
 	var f := FastNoiseLite.new()
 	f.frequency = freq
 	f.fractal_octaves = 5
 	if ridged:
 		f.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	if stones:  # зёрна щебня
+		f.noise_type = FastNoiseLite.TYPE_CELLULAR
+		f.cellular_return_type = FastNoiseLite.RETURN_DISTANCE
+		f.fractal_octaves = 2
 	var t := NoiseTexture2D.new()
-	t.width = 512
-	t.height = 512
+	t.width = 1024 if stones or ridged else 512
+	t.height = t.width
 	t.seamless = true
 	t.generate_mipmaps = true
 	t.noise = f
 	if normal:
 		t.as_normal_map = true
 		t.bump_strength = 14.0
+	_made[key] = weakref(t)
 	return t
 
 
@@ -175,6 +186,7 @@ static func rock_material() -> ShaderMaterial:
 	m.shader = load("res://shaders/rock.gdshader")
 	m.set_shader_parameter("grain", noise_tex(0.012))
 	m.set_shader_parameter("bumps", noise_tex(0.014, true, true))
+	m.set_shader_parameter("cracks", noise_tex(0.009, false, true))
 	return m
 
 
