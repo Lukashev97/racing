@@ -6,6 +6,7 @@ extends RefCounted
 const CHAPTERS: Array[GDScript] = [
 	preload("res://chapters/canyon.gd"),
 	preload("res://chapters/city.gd"),
+	preload("res://chapters/coast.gd"),
 ]
 const FILE := "user://campaign.cfg"
 const BOSS_STARS := 9  # столько звёзд из 15 открывают босса
