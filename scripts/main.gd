@@ -8,13 +8,14 @@ const SETTINGS := "user://settings.cfg"
 const MAX_PIXELS := 2.6e6  # больше точек 3D не рисуем, остальное дотягивает масштабирование
 const FAST_PIXELS := 1.3e6
 const COUNTDOWN := 3.5
-const PLAYER_COLORS: Array[Color] = [Color(0.05, 0.35, 0.8), Color(0.85, 0.08, 0.05)]
-# Соперники: имя, цвет, сила, полоса, агрессия. Их id отрицательные, считает их хост.
+const PLAYER_COLORS: Array[Color] = [Color(0.95, 0.4, 0.05), Color(0.05, 0.35, 0.9)]
+# Соперники: имя, цвет на карте, сила, полоса, агрессия, машина. Их id отрицательные, считает их хост.
 const BOTS := [
-	["Комета", Color(0.95, 0.5, 0.05), 1.0, -2.5, 0.6],
-	["Вихрь", Color(0.9, 0.9, 0.92), 0.99, 2.5, 0.8],
-	["Гром", Color(0.1, 0.6, 0.2), 0.98, -5.5, 1.4],
-	["Шторм", Color(0.5, 0.12, 0.65), 0.97, 5.5, 1.0]]
+	["Комета", Color(0.75, 0.03, 0.05), 1.0, -2.5, 0.6, "one1"],
+	["Вихрь", Color(0.95, 0.85, 0.1), 0.99, 2.5, 0.8, "p1"],
+	["Гром", Color(0.05, 0.55, 0.1), 0.98, -5.5, 1.4, "goblin"],
+	["Шторм", Color(0.5, 0.12, 0.65), 0.97, 5.5, 1.0, "p72"]]
+const MODELS: Array[String] = ["p1", "goblin", "w1", "one1", "p72"]
 # Сила удара (м/с сближения), от которой соперника сбивает.
 const KNOCK_NITRO := 6.0
 const KNOCK := 13.0
@@ -43,17 +44,20 @@ var bot_test := false  # запуск с --bot: машину ведёт авто
 var fake_lag := 0.0  # запуск с --lag=80: искусственная задержка приёма, мс
 var _tick := 0
 var _online := false
+var _garage := []  # модели держим загруженными, иначе старт гонки подвисает
+var _parade := Node3D.new()  # машины на экране меню
 
 
 func _ready() -> void:
+	for m in MODELS:
+		ResourceLoader.load_threaded_request("res://cars/%s.glb" % m)
 	_bind_keys()
 	_world()
 	track = Track.new()
 	add_child(track)
 	cam = preload("res://scripts/chase_cam.gd").new()
 	add_child(cam)
-	cam.position = Vector3(-6, 5, 120)
-	cam.look_at(Vector3(2, 0, 20))
+	_menu_view()
 	var layer := CanvasLayer.new()
 	layer.layer = 0
 	add_child(layer)
@@ -83,7 +87,9 @@ func _ready() -> void:
 	var mp := multiplayer as SceneMultiplayer
 	mp.auth_callback = _check_version
 	mp.peer_authenticating.connect(func(id: int) -> void: mp.send_auth(id, _version().to_utf8_buffer()))
+	add_child(_parade)
 	_read_args()
+	_show_parade()
 
 
 func _read_args() -> void:
@@ -99,6 +105,32 @@ func _read_args() -> void:
 			play_host()
 		elif a.begins_with("--join="):
 			play_join(a.get_slice("=", 1))
+
+
+## Дождаться моделей. Обычно они уже загрузились, пока открыто меню.
+func _load_garage() -> void:
+	for m in MODELS.slice(_garage.size()):
+		_garage.append(ResourceLoader.load_threaded_get("res://cars/%s.glb" % m))
+
+
+## Машины перед камерой меню. Заодно видеокарта готовит их материалы до старта.
+func _show_parade() -> void:
+	while MODELS.any(func(m: String) -> bool: return ResourceLoader.load_threaded_get_status("res://cars/%s.glb" % m) == ResourceLoader.THREAD_LOAD_IN_PROGRESS):
+		await get_tree().process_frame
+	_load_garage()
+	for k in _garage.size():
+		var c: Node3D = _garage[k].instantiate()
+		var x := (k - 2) * 2.9
+		c.transform = track.pose(0, 0.0, 0.0) * Transform3D(Basis(Vector3.UP, -0.4), Vector3(x, 0, absf(k - 2) * 1.3))
+		_parade.add_child(c)
+
+
+func _menu_view() -> void:
+	_parade.show()
+	var at := track.pose(0, 0.0, 0.0)
+	cam.global_position = at * Vector3(-2.2, 2.0, -10.5)
+	cam.look_at(at * Vector3(4.0, 0.7, 0))
+	cam.fov = 60.0
 
 
 # --- Экран ----------------------------------------------------------------
@@ -188,12 +220,14 @@ func _fit_render() -> void:
 # --- Меню и подключение ---------------------------------------------------
 
 func play_solo() -> void:
+	_load_garage()
 	_close_net()
 	hint = ""
 	start_race(_grid([1]))
 
 
 func play_host() -> void:
+	_load_garage()
 	_close_net()
 	var peer := ENetMultiplayerPeer.new()
 	if peer.create_server(PORT, 1) != OK:
@@ -206,6 +240,7 @@ func play_host() -> void:
 
 
 func play_join(address: String) -> void:
+	_load_garage()  # до подключения: гонка начнётся сразу после него
 	_close_net()
 	address = address.strip_edges()
 	if address.is_empty():
@@ -223,6 +258,7 @@ func play_join(address: String) -> void:
 func to_menu(message := "") -> void:
 	_close_net()
 	_clear_cars()
+	_menu_view()
 	hud.race.hide()
 	hud.menu.show()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -306,11 +342,13 @@ func start_race(ids: Array) -> void:
 			car.skill = b[2]
 			car.bot_side = b[3]
 			car.aggression = b[4]
+			car.model = b[5]
 			if multiplayer.is_server():
 				car.driver = Car.Driver.BOT
 		else:
 			car.title = "Вы" if ids[k] == my_id else "Друг"
 			car.color = PLAYER_COLORS[0 if ids[k] == 1 else 1]
+			car.paint = car.color
 		car.bumped.connect(_bumped.bind(ids[k]))
 		if ids[k] == my_id:
 			car.own = true
@@ -329,6 +367,7 @@ func start_race(ids: Array) -> void:
 	cam.car = me
 	cam.snap()
 	hud.menu.hide()
+	_parade.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 	hud.race.show()
 

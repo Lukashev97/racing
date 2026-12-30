@@ -32,12 +32,14 @@ const GHOST_TIME := 2.0  # сколько после возврата её не�
 const RAY_LEN := 0.75
 const SPRING := 45000.0
 const DAMPING := 4800.0
-const WHEEL_R := 0.36
+const GROUND := -0.6  # высота дороги под стоящей машиной относительно её центра
 const WHEELS: Array[Vector3] = [Vector3(-0.85, 0, -1.4), Vector3(0.85, 0, -1.4), Vector3(-0.85, 0, 1.4), Vector3(0.85, 0, 1.4)]
 
 var track: Track
 var driver := Driver.PLAYER
-var color := Color.RED
+var color := Color.RED  # на карте и в подписи
+var model := "w1"  # файл из cars/
+var paint: Variant = null  # перекрасить кузов, если модель это умеет
 var locked := true  # стоим на старте
 
 var steer := 0.0
@@ -98,6 +100,8 @@ var _net_age := 0.0
 var _snap := false
 var _body: Node3D
 var _wheels: Array[Node3D] = []
+var _wheel_at: Array[Vector3] = []  # где колёса у модели; физика у всех машин одна, WHEELS
+var _wheel_r := 0.35
 var _smoke: Array[GPUParticles3D] = []
 var _flames: Array[MeshInstance3D] = []
 var _comp := [0.0, 0.0, 0.0, 0.0]
@@ -648,66 +652,47 @@ func _build_visual() -> void:
 		add_child(tag)
 		_tag = tag
 	_sparks = _make_sparks()
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = color
-	paint.metallic = 0.4
-	paint.roughness = 0.25
-	paint.clearcoat_enabled = true
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.02, 0.02, 0.03)
-	glass.roughness = 0.05
-	var tail := _glow(Color(1, 0.05, 0.02), 3.0)
-	# Профили сбоку: x вдоль машины (минус вперёд), y вверх.
-	_extrude([Vector2(-2.25, -0.3), Vector2(-2.25, -0.08), Vector2(-1.0, 0.2), Vector2(2.1, 0.36), Vector2(2.25, 0.1), Vector2(2.1, -0.3)], 0.95, 0.95, paint)
-	_extrude([Vector2(-1.0, 0.18), Vector2(-0.05, 0.62), Vector2(0.75, 0.62), Vector2(1.9, 0.33)], 0.82, 0.6, glass)
-	_box(Vector3(1.8, 0.06, 0.35), Vector3(0, 0.62, 2.05), paint)
+	var scene: Node3D = load("res://cars/%s.glb" % model).instantiate()
+	var shell: MeshInstance3D = scene.get_node("body")
+	scene.remove_child(shell)
+	shell.owner = null
+	shell.position.y = GROUND
+	_body.add_child(shell)
+	if paint != null:
+		for s in shell.mesh.get_surface_count():
+			var m: Material = shell.mesh.surface_get_material(s)
+			if m.resource_name.begins_with("Carpaint"):
+				m = m.duplicate()
+				m.albedo_color = paint
+				shell.set_surface_override_material(s, m)
+	var tail := shell.get_aabb().end.z
 	for s: float in [-1.0, 1.0]:
-		_box(Vector3(0.06, 0.3, 0.2), Vector3(s * 0.7, 0.47, 2.05), glass)
-		_box(Vector3(0.5, 0.09, 0.05), Vector3(s * 0.6, 0.18, 2.23), tail)
-		_box(Vector3(0.4, 0.07, 0.3), Vector3(s * 0.65, 0.0, -2.1), _glow(Color(0.8, 0.9, 1), 2.0))
 		var fl := MeshInstance3D.new()
 		var cone := CylinderMesh.new()
 		cone.top_radius = 0.0
-		cone.bottom_radius = 0.13
+		cone.bottom_radius = 0.1
 		cone.height = 1.3
 		cone.material = _glow(Color(0.15, 0.55, 1), 6.0)
 		fl.mesh = cone
-		fl.position = Vector3(s * 0.35, -0.12, 2.85)
+		fl.position = Vector3(s * 0.3, GROUND + 0.45, tail + 0.5)
 		fl.rotation.x = PI / 2
 		fl.visible = false
 		_body.add_child(fl)
 		_flames.append(fl)
-	var tyre := StandardMaterial3D.new()
-	tyre.albedo_color = Color(0.03, 0.03, 0.03)
-	var rim := StandardMaterial3D.new()
-	rim.albedo_color = Color(0.7, 0.7, 0.72)
-	rim.metallic = 0.8
-	rim.roughness = 0.3
 	for i in 4:
+		var w: MeshInstance3D = scene.get_node(["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"][i])
+		scene.remove_child(w)
+		w.owner = null
 		var hub := Node3D.new()
 		add_child(hub)
-		var spin := Node3D.new()
-		hub.add_child(spin)
-		var c := CylinderMesh.new()
-		c.top_radius = WHEEL_R
-		c.bottom_radius = WHEEL_R
-		c.height = 0.28
-		var m := MeshInstance3D.new()
-		m.mesh = c
-		m.material_override = tyre
-		m.rotation.z = PI / 2
-		spin.add_child(m)
-		for k in 3:
-			var spoke := BoxMesh.new()
-			spoke.size = Vector3(0.3, 0.07, WHEEL_R * 1.5)
-			var sm := MeshInstance3D.new()
-			sm.mesh = spoke
-			sm.material_override = rim
-			sm.rotation.x = k * PI / 3
-			spin.add_child(sm)
+		hub.add_child(w)
+		_wheel_at.append(Vector3(w.position.x, 0, w.position.z))
+		_wheel_r = w.position.y
+		w.position = Vector3.ZERO
 		_wheels.append(hub)
 		if i >= 2:
-			_smoke.append(_make_smoke(WHEELS[i] + Vector3(0, -0.5, 0.2)))
+			_smoke.append(_make_smoke(_wheel_at[i] + Vector3(0, -0.5, 0.2)))
+	scene.free()
 
 
 func _glow(c: Color, e: float) -> StandardMaterial3D:
@@ -717,65 +702,6 @@ func _glow(c: Color, e: float) -> StandardMaterial3D:
 	m.emission = c
 	m.emission_energy_multiplier = e
 	return m
-
-
-func _box(size: Vector3, at: Vector3, mat: Material) -> void:
-	var b := BoxMesh.new()
-	b.size = size
-	var m := MeshInstance3D.new()
-	m.mesh = b
-	m.material_override = mat
-	m.position = at
-	_body.add_child(m)
-
-
-## Выдавливает боковой профиль в объём; верх можно сделать уже низа.
-func _extrude(profile: Array[Vector2], low_w: float, top_w: float, mat: Material) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
-	var lo := INF
-	var hi := -INF
-	for p in profile:
-		lo = minf(lo, p.y)
-		hi = maxf(hi, p.y)
-	var at := func(p: Vector2, s: float) -> Vector3:
-		return Vector3(s * lerpf(low_w, top_w, (p.y - lo) / (hi - lo)), p.y, p.x)
-	var tri := Geometry2D.triangulate_polygon(PackedVector2Array(profile))
-	for k in range(0, tri.size(), 3):
-		for s: float in [-1.0, 1.0]:
-			for j in 3:
-				st.add_vertex(at.call(profile[tri[k + j]], s))
-	for k in profile.size():
-		var a := profile[k]
-		var b := profile[(k + 1) % profile.size()]
-		for v: Vector3 in [at.call(a, -1), at.call(b, -1), at.call(a, 1), at.call(a, 1), at.call(b, -1), at.call(b, 1)]:
-			st.add_vertex(v)
-	# Порядок вершин сторон разный, поэтому нормали правим наружу вручную.
-	var arr := st.commit_to_arrays()
-	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var mid := Vector3.ZERO
-	for v in vs:
-		mid += v / vs.size()
-	var ns := PackedVector3Array()
-	for k in range(0, vs.size(), 3):
-		var nn := (vs[k + 2] - vs[k]).cross(vs[k + 1] - vs[k]).normalized()
-		if nn.dot((vs[k] + vs[k + 1] + vs[k + 2]) / 3.0 - mid) < 0:
-			nn = -nn
-			var t := vs[k + 1]
-			vs[k + 1] = vs[k + 2]
-			vs[k + 2] = t
-		ns.append_array([nn, nn, nn])
-	var out := []
-	out.resize(Mesh.ARRAY_MAX)
-	out[Mesh.ARRAY_VERTEX] = vs
-	out[Mesh.ARRAY_NORMAL] = ns
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
-	var m := MeshInstance3D.new()
-	m.mesh = mesh
-	m.material_override = mat
-	_body.add_child(m)
 
 
 func _make_smoke(at: Vector3) -> GPUParticles3D:
@@ -854,11 +780,11 @@ func _animate(dt: float) -> void:
 	var vf := linear_velocity.dot(-global_basis.z)
 	for i in 4:
 		var drop: float = 0.15 if driver == Driver.REMOTE else _comp[i]
-		var y := -RAY_LEN + drop + WHEEL_R
-		_wheels[i].position = WHEELS[i] + Vector3(0, lerpf(_wheels[i].position.y, y, 0.3), 0)
+		var y := -RAY_LEN + drop + _wheel_r
+		_wheels[i].position = _wheel_at[i] + Vector3(0, lerpf(_wheels[i].position.y, y, 0.3), 0)
 		if i < 2:
 			_wheels[i].rotation.y = -steer * 0.45 + (drift_dir * 0.5 if drifting else 0.0)
-		_wheels[i].get_child(0).rotate_x(-vf / WHEEL_R * dt)
+		_wheels[i].get_child(0).rotate_x(-vf / _wheel_r * dt)
 	if _tag:
 		var hot := ramming() or _ram_seen
 		_tag.text = "! " + title + " !" if hot else title

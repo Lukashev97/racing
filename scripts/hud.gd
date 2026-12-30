@@ -72,12 +72,14 @@ func _label(parent: Control, size: int, preset: Control.LayoutPreset, offset: Ve
 func _build_menu() -> void:
 	menu = _full()
 	var shade := ColorRect.new()
-	shade.color = Color(0.02, 0.03, 0.06, 0.6)
+	shade.color = Color(0.02, 0.03, 0.06, 0.62)
 	menu.add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	shade.offset_right = 700.0
 	var center := CenterContainer.new()
 	menu.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	center.offset_right = 700.0
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	box.custom_minimum_size.x = 460
@@ -114,7 +116,7 @@ func _build_menu() -> void:
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var keys := _label(box, 18, Control.PRESET_TOP_LEFT, Vector2.ZERO)
 	keys.add_theme_color_override("font_color", Color(0.85, 0.87, 0.9))
-	keys.text = "WASD или стрелки: езда\nПробел в повороте: занос    Shift: нитро\nR: вернуться на трассу    Enter: рестарт    Esc: меню    F: экран    M: звук\n\nГеймпад: RT газ, LT тормоз, X занос, A нитро, Y возврат"
+	keys.text = "WASD или стрелки: езда\nПробел в повороте: занос    Shift: нитро\nR: вернуться на трассу    Enter: рестарт    Esc: меню    F: экран    M: звук\n\nГеймпад: RT газ, LT тормоз, X занос, A нитро, Y возврат\n\nМодели машин, Sketchfab, CC BY 4.0:\nollitei, Ricy, jkazulyblanco, ROH3D, ALIEEEN"
 	first.grab_focus()
 
 
