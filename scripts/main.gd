@@ -1,0 +1,514 @@
+extends Node3D
+## Гонка целиком: меню, старт, круги, места и сеть.
+## Каждый игрок сам считает свою машину и рассылает её состояние; старт даёт хост.
+
+const PORT := 7777
+const LAPS := 3
+const SETTINGS := "user://settings.cfg"
+const MAX_PIXELS := 3.7e6  # больше точек 3D не рисуем, остальное дотягивает масштабирование
+const COUNTDOWN := 3.5
+const PLAYER_COLORS: Array[Color] = [Color(0.05, 0.35, 0.8), Color(0.85, 0.08, 0.05)]
+# Соперники: имя, цвет, сила, полоса, агрессия. Их id отрицательные, считает их хост.
+const BOTS := [
+	["Комета", Color(0.95, 0.5, 0.05), 1.0, -2.5, 0.6],
+	["Вихрь", Color(0.9, 0.9, 0.92), 0.99, 2.5, 0.8],
+	["Гром", Color(0.1, 0.6, 0.2), 0.98, -5.5, 1.4],
+	["Шторм", Color(0.5, 0.12, 0.65), 0.97, 5.5, 1.0]]
+# Сила удара (м/с сближения), от которой соперника сбивает.
+const KNOCK_NITRO := 6.0
+const KNOCK := 13.0
+const WALL_CRASH := 32.0
+
+var track: Track
+var cam: Camera3D
+var hud: CanvasLayer
+var cars := {}  # id игрока -> Car
+var finished := {}  # id игрока -> время
+var me: Car
+var clock := 0.0  # отрицательное значение: обратный отсчёт
+var rtt := 0.05
+var hint := ""
+var blur: ShaderMaterial
+var rivals := BOTS.size()
+var knocks := 0  # всего нокдаунов за гонку
+var news := ""
+var news_t := 0.0
+var bot_test := false  # запуск с --bot: машину ведёт автопилот
+var fake_lag := 0.0  # запуск с --lag=80: искусственная задержка приёма, мс
+var _tick := 0
+var _online := false
+
+
+func _ready() -> void:
+	_bind_keys()
+	_world()
+	track = Track.new()
+	add_child(track)
+	cam = preload("res://scripts/chase_cam.gd").new()
+	add_child(cam)
+	cam.position = Vector3(-6, 5, 120)
+	cam.look_at(Vector3(2, 0, 20))
+	var layer := CanvasLayer.new()
+	layer.layer = 0
+	add_child(layer)
+	var rect := ColorRect.new()
+	blur = ShaderMaterial.new()
+	blur.shader = load("res://shaders/speed_blur.gdshader")
+	rect.material = blur
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(rect)
+	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud = preload("res://scripts/hud.gd").new()
+	add_child(hud)
+	hud.solo.connect(play_solo)
+	hud.host.connect(play_host)
+	hud.join.connect(play_join)
+	hud.fullscreen.connect(func() -> void: set_fullscreen(not _is_full()))
+	hud.race.hide()
+	get_window().size_changed.connect(_fit_render)
+	_load_screen_mode()
+	multiplayer.peer_connected.connect(_peer_joined)
+	multiplayer.peer_disconnected.connect(_peer_left)
+	multiplayer.connected_to_server.connect(func() -> void: hud.status.text = "Подключено, ждём старт")
+	multiplayer.connection_failed.connect(func() -> void: to_menu("Не удалось подключиться"))
+	multiplayer.server_disconnected.connect(func() -> void: to_menu("Друг вышел из игры"))
+	_read_args()
+
+
+func _read_args() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a == "--bot":
+			bot_test = true
+		elif a.begins_with("--lag="):
+			fake_lag = a.get_slice("=", 1).to_float() / 1000.0
+	for a in OS.get_cmdline_user_args():
+		if a == "--solo":
+			play_solo()
+		elif a == "--host":
+			play_host()
+		elif a.begins_with("--join="):
+			play_join(a.get_slice("=", 1))
+
+
+# --- Экран ----------------------------------------------------------------
+
+func _is_full() -> bool:
+	return get_window().mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
+
+
+func _load_screen_mode() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var args := OS.get_cmdline_user_args()
+	var file := ConfigFile.new()
+	file.load(SETTINGS)
+	var full: bool = file.get_value("screen", "fullscreen", true)
+	set_fullscreen(full and not "--windowed" in args or "--fullscreen" in args, false)
+
+
+func set_fullscreen(on: bool, save := true) -> void:
+	var win := get_window()
+	if on:
+		win.mode = Window.MODE_FULLSCREEN
+	else:
+		win.mode = Window.MODE_WINDOWED
+		var area := DisplayServer.screen_get_usable_rect(win.current_screen)
+		win.size = Vector2i(Vector2(area.size) * 0.8)
+		win.position = area.position + (area.size - win.size) / 2
+	hud.show_mode(on)
+	if save:
+		var file := ConfigFile.new()
+		file.set_value("screen", "fullscreen", on)
+		file.save(SETTINGS)
+
+
+func _fit_render() -> void:
+	var win := get_window()
+	var scale_3d := minf(1.0, sqrt(MAX_PIXELS / maxf(1.0, float(win.size.x) * win.size.y)))
+	win.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if scale_3d < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
+	win.scaling_3d_scale = scale_3d
+
+
+# --- Меню и подключение ---------------------------------------------------
+
+func play_solo() -> void:
+	_close_net()
+	hint = ""
+	start_race(_grid([1]))
+
+
+func play_host() -> void:
+	_close_net()
+	var peer := ENetMultiplayerPeer.new()
+	if peer.create_server(PORT, 1) != OK:
+		hud.status.text = "Порт %d занят: игра уже запущена?" % PORT
+		return
+	multiplayer.multiplayer_peer = peer
+	_online = true
+	start_race(_grid([1]))
+	hint = "Ждём друга. Адрес: " + ", ".join(_my_addresses())
+
+
+func play_join(address: String) -> void:
+	_close_net()
+	address = address.strip_edges()
+	if address.is_empty():
+		hud.status.text = "Введите IP-адрес друга"
+		return
+	var peer := ENetMultiplayerPeer.new()
+	if peer.create_client(address, PORT) != OK:
+		hud.status.text = "Не получилось открыть этот адрес"
+		return
+	multiplayer.multiplayer_peer = peer
+	_online = true
+	hud.status.text = "Подключаемся к %s..." % address
+
+
+func to_menu(message := "") -> void:
+	_close_net()
+	_clear_cars()
+	hud.race.hide()
+	hud.menu.show()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.status.text = message
+
+
+func _close_net() -> void:
+	_online = false
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+
+
+func _my_addresses() -> PackedStringArray:
+	var out := PackedStringArray()
+	for a in IP.get_local_addresses():
+		if a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254."):
+			out.append(a)
+	return out
+
+
+func _peer_joined(id: int) -> void:
+	if multiplayer.is_server():
+		start_race.rpc(_grid([1, id]))
+
+
+func _peer_left(id: int) -> void:
+	if cars.has(id):
+		cars[id].queue_free()
+		cars.erase(id)
+	hint = "Друг отключился"
+
+
+# --- Гонка ----------------------------------------------------------------
+
+## Порядок на старте: соперники впереди, игроки догоняют.
+func _grid(players: Array) -> Array:
+	var ids := []
+	for k in rivals:
+		ids.append(-1 - k)
+	return ids + players
+
+
+## Чья это машина: игрок отвечает за свою, хост ещё и за соперников.
+func _owns(peer: int, id: int) -> bool:
+	return cars.has(id) and (id == peer or (id < 0 and peer == 1))
+
+
+@rpc("authority", "reliable", "call_local")
+func start_race(ids: Array) -> void:
+	_clear_cars()
+	hint = ""
+	var my_id := multiplayer.get_unique_id()
+	for k in ids.size():
+		var car := Car.new()
+		car.track = track
+		car.driver = Car.Driver.REMOTE
+		car.rivals = cars
+		if ids[k] < 0:
+			var b: Array = BOTS[-1 - ids[k]]
+			car.title = b[0]
+			car.color = b[1]
+			car.skill = b[2]
+			car.bot_side = b[3]
+			car.aggression = b[4]
+			if multiplayer.is_server():
+				car.driver = Car.Driver.BOT
+		else:
+			car.title = "Вы" if ids[k] == my_id else "Друг"
+			car.color = PLAYER_COLORS[0 if ids[k] == 1 else 1]
+		car.bumped.connect(_bumped.bind(ids[k]))
+		if ids[k] == my_id:
+			car.driver = Car.Driver.BOT if bot_test else Car.Driver.PLAYER
+			me = car
+		var i := posmod(-3 - k * 2, track.n)
+		car.transform = track.pose(i, -3.5 if k % 2 == 0 else 3.5, 0.62)
+		car.idx = i
+		car.travel = i * track.seg - track.length
+		add_child(car)
+		cars[ids[k]] = car
+	clock = -COUNTDOWN
+	if _online and not multiplayer.is_server():
+		clock += rtt / 2.0
+	cam.car = me
+	cam.snap()
+	hud.menu.hide()
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	hud.race.show()
+
+
+func _clear_cars() -> void:
+	for c: Car in cars.values():
+		c.queue_free()
+	cars.clear()
+	finished.clear()
+	knocks = 0
+	news_t = 0.0
+	me = null
+	cam.car = null
+	blur.set_shader_parameter("amount", 0.0)
+
+
+@rpc("any_peer", "reliable", "call_local")
+func finish(id: int, time: float) -> void:
+	if _owns(multiplayer.get_remote_sender_id(), id) and not finished.has(id) and is_finite(time):
+		finished[id] = time
+
+
+## Решает машина нападающего: на его экране удар точно был.
+func _bumped(other: Car, force: float, attacking: bool, id: int) -> void:
+	var car: Car = cars.get(id)
+	if car == null:
+		return
+	if car == me or other == me:
+		cam.hit(force)
+	if car.driver == Car.Driver.REMOTE or car.wrecked:
+		return
+	if other == null:
+		if force > WALL_CRASH:
+			knock.rpc(id, id, Vector3.ZERO)
+		return
+	if not attacking or other.ghost:
+		return
+	var need := KNOCK_NITRO if car.nitro_on and not other.nitro_on else KNOCK
+	if car.striking():
+		need = KNOCK_NITRO
+	elif id < 0 and cars.find_key(other) > 0:
+		need *= 1.6  # случайное касание соперника игрока почти не сбивает
+	if force > need:
+		knock.rpc(id, cars.find_key(other), (other.global_position - car.global_position).normalized() * force * 0.5)
+
+
+@rpc("any_peer", "reliable", "call_local")
+func knock(by: int, victim: int, push: Vector3) -> void:
+	if not _owns(multiplayer.get_remote_sender_id(), by) or not cars.has(victim) or not push.is_finite():
+		return
+	var a: Car = cars[by]
+	var v: Car = cars[victim]
+	if v.wrecked or a.global_position.distance_to(v.global_position) > 40.0:
+		return
+	knocks += 1
+	v.wreck(push)
+	if by == victim:
+		if v == me:
+			_say("АВАРИЯ!")
+		return
+	a.reward()
+	if a == me:
+		_say("НОКДАУН! " + v.title)
+	elif v == me:
+		_say("Вас сбил " + a.title)
+
+
+func _say(text: String) -> void:
+	news = text
+	news_t = 1.8
+
+
+func _physics_process(dt: float) -> void:
+	if me == null:
+		return
+	clock += dt
+	for c: Car in cars.values():
+		c.locked = clock < 0.0
+	_tick += 1
+	var linked := _online and not multiplayer.get_peers().is_empty()
+	var humans := []
+	for id: int in cars:
+		if id > 0:
+			humans.append(cars[id].travel)
+	humans.sort()
+	humans.reverse()
+	for id: int in cars:
+		var c: Car = cars[id]
+		if c.driver == Car.Driver.REMOTE:
+			continue
+		if c.travel >= LAPS * track.length and not finished.has(id):
+			finish.rpc(id, clock)
+			c.driver = Car.Driver.BOT
+		if id < 0:
+			# Держимся рядом с игроком: сильнее догоняем, слегка ждём. Вдвоём двое
+			# соперников равняются на лидера, двое на второго игрока.
+			var mark: float = humans[mini(-id % 2, humans.size() - 1)]
+			var gap := c.travel - mark
+			c.pace = c.skill * (1.0 + clampf(-gap / 600.0, 0.0, 0.18) - clampf((gap - 25.0) / 450.0, 0.0, 0.15))
+			if c.ramming():
+				c.pace = maxf(c.pace, 1.03)
+		if linked and _tick % (2 if c == me else 4) == 0:
+			car_state.rpc.callv([id] + c.net_state())
+	if linked:
+		if _tick % 60 == 0:
+			ping.rpc(Time.get_ticks_msec())
+
+
+@rpc("any_peer", "unreliable_ordered", "call_remote", 1)
+func car_state(id: int, p: Vector3, q: Quaternion, v: Vector3, w: Vector3, st: float, tr: float, flags: int) -> void:
+	var peer := multiplayer.get_remote_sender_id()
+	if fake_lag > 0.0:
+		await get_tree().create_timer(fake_lag).timeout
+	if not _owns(peer, id) or cars[id].driver != Car.Driver.REMOTE:
+		return
+	if not (p.is_finite() and q.is_finite() and v.is_finite() and w.is_finite() and is_finite(tr) and q.length() > 0.5):
+		return
+	cars[id].apply_net(p, q, v.limit_length(200.0), w.limit_length(20.0), clampf(st, -1, 1), tr, flags, rtt / 2.0)
+
+
+@rpc("any_peer", "unreliable", "call_remote", 2)
+func ping(sent: int) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if fake_lag > 0.0:
+		await get_tree().create_timer(fake_lag).timeout
+	if cars.has(id):
+		pong.rpc_id(id, sent)
+
+
+@rpc("any_peer", "unreliable", "call_remote", 2)
+func pong(sent: int) -> void:
+	if fake_lag > 0.0:
+		await get_tree().create_timer(fake_lag).timeout
+	rtt = lerpf(rtt, clampf((Time.get_ticks_msec() - sent) / 1000.0, 0.0, 0.6), 0.3)
+
+
+func _place(id: int) -> int:
+	var place := 1
+	for other: int in cars:
+		if other == id:
+			continue
+		if finished.has(other) and finished.has(id):
+			place += int(finished[other] < finished[id])
+		elif finished.has(other) or (not finished.has(id) and cars[other].travel > cars[id].travel):
+			place += 1
+	return place
+
+
+func _process(dt: float) -> void:
+	if me == null:
+		return
+	var my_id := multiplayer.get_unique_id()
+	var big := ""
+	var text := hint
+	if clock < 0.0:
+		big = str(clampi(ceili(-clock), 1, 3))
+	elif clock < 1.0:
+		big = "СТАРТ!"
+	if finished.has(my_id):
+		big = "ФИНИШ" if cars.size() == 1 else ("ПОБЕДА!" if _place(my_id) == 1 else "%d МЕСТО" % _place(my_id))
+		text = "Время " + hud.clock(finished[my_id])
+		text += "    Enter: ещё раз" if multiplayer.is_server() else "    Новую гонку запускает хост"
+	elif me.linear_velocity.dot(track.fwd[me.idx]) < -4.0 and me.speed() > 8.0:
+		text = "Вы едете в обратную сторону"
+	news_t -= dt
+	if news_t > 0.0:
+		big = news
+	if _online and not multiplayer.get_peers().is_empty() and text.is_empty():
+		text = "Задержка %d мс" % roundi(rtt * 1000.0)
+	var time: float = finished.get(my_id, clock)
+	hud.update_race(me, _place(my_id), cars.size(), floori(me.travel / track.length) + 1, LAPS, time, big, text, _board(), dt)
+	var k := clampf(me.speed() / Car.NITRO_SPEED - 0.45, 0, 1) * 0.10 + (0.07 if me.nitro_on else 0.0)
+	blur.set_shader_parameter("amount", lerpf(blur.get_shader_parameter("amount"), k, 1.0 - exp(-6.0 * dt)))
+
+
+func _board() -> String:
+	if cars.size() < 2:
+		return ""
+	var ids := cars.keys()
+	ids.sort_custom(func(a: int, b: int) -> bool: return _place(a) < _place(b))
+	var out := PackedStringArray()
+	for k in ids.size():
+		var c: Car = cars[ids[k]]
+		var gap := "%+d м" % roundi(c.travel - me.travel) if c != me else ""
+		if finished.has(ids[k]):
+			gap = hud.clock(finished[ids[k]])
+		out.append("%d  %s  %s" % [k + 1, c.title, gap])
+	return "\n".join(out)
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e.is_action_pressed("fullscreen"):
+		set_fullscreen(not _is_full())
+	elif e.is_action_pressed("menu"):
+		if me:
+			to_menu()
+	elif e.is_action_pressed("restart") and me and multiplayer.is_server():
+		start_race.rpc(_grid(cars.keys().filter(func(id: int) -> bool: return id > 0)))
+
+
+# --- Настройка ------------------------------------------------------------
+
+func _bind_keys() -> void:
+	# Физические клавиши: раскладка (русская или английская) не важна.
+	_action("gas", [KEY_W, KEY_UP], [], JOY_AXIS_TRIGGER_RIGHT, 1)
+	_action("brake", [KEY_S, KEY_DOWN], [], JOY_AXIS_TRIGGER_LEFT, 1)
+	_action("left", [KEY_A, KEY_LEFT], [JOY_BUTTON_DPAD_LEFT], JOY_AXIS_LEFT_X, -1)
+	_action("right", [KEY_D, KEY_RIGHT], [JOY_BUTTON_DPAD_RIGHT], JOY_AXIS_LEFT_X, 1)
+	_action("drift", [KEY_SPACE], [JOY_BUTTON_X])
+	_action("nitro", [KEY_SHIFT], [JOY_BUTTON_A])
+	_action("reset", [KEY_R], [JOY_BUTTON_Y])
+	_action("restart", [KEY_ENTER], [JOY_BUTTON_START])
+	_action("fullscreen", [KEY_F11, KEY_F], [])
+	_action("menu", [KEY_ESCAPE], [JOY_BUTTON_BACK])
+
+
+func _action(title: String, keys: Array, buttons: Array, axis := -1, side := 0) -> void:
+	InputMap.add_action(title, 0.15)
+	for k: Key in keys:
+		var e := InputEventKey.new()
+		e.physical_keycode = k
+		InputMap.action_add_event(title, e)
+	for b: JoyButton in buttons:
+		var e := InputEventJoypadButton.new()
+		e.button_index = b
+		InputMap.action_add_event(title, e)
+	if side != 0:
+		var e := InputEventJoypadMotion.new()
+		e.axis = axis as JoyAxis
+		e.axis_value = side
+		InputMap.action_add_event(title, e)
+
+
+func _world() -> void:
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-38, 55, 0)
+	sun.light_energy = 1.6
+	sun.light_color = Color(1.0, 0.93, 0.82)
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 220.0
+	add_child(sun)
+	var sky := ProceduralSkyMaterial.new()
+	sky.sky_top_color = Color(0.16, 0.36, 0.7)
+	sky.sky_horizon_color = Color(0.72, 0.78, 0.84)
+	sky.ground_horizon_color = Color(0.72, 0.78, 0.84)
+	sky.ground_bottom_color = Color(0.4, 0.34, 0.28)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = Sky.new()
+	env.sky.sky_material = sky
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.glow_enabled = true
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.72, 0.78, 0.84)
+	env.fog_density = 0.0009
+	env.fog_sky_affect = 0.0
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
