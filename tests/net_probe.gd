@@ -25,6 +25,8 @@ func _initialize() -> void:
 				quit()
 				return
 			continue
+		if main.lobby and main._picks.size() == 2 and not main._agreed.get(main.multiplayer.get_unique_id(), false):
+			main.set_ready(true)
 		if main.cars.size() == 6:
 			if not started:
 				print("CARS ", main.cars.keys().map(func(id: int) -> String: return "%s:%s:%s" % [mini(id, 2), main.cars[id].model, main.cars[id].paint]))

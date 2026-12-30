@@ -49,7 +49,9 @@ var fake_lag := 0.0  # запуск с --lag=80: искусственная за
 var _tick := 0
 var _online := false
 var model := "w1"  # машина этого игрока
-var _picks := {}  # id игрока -> машина, знает хост
+var _picks := {}  # id игрока -> машина
+var _agreed := {}  # id игрока -> нажал «Готов»
+var lobby := false  # выбираем машины перед гонкой по сети
 var _menu_x := 0.0
 var _engine := AudioStreamPlayer.new()  # мотор в меню
 var _rev_tween: Tween
@@ -85,6 +87,8 @@ func _ready() -> void:
 	hud.solo.connect(play_solo)
 	hud.host.connect(play_host)
 	hud.join.connect(play_join)
+	hud.ready_toggled.connect(func() -> void: set_ready(not _agreed.get(multiplayer.get_unique_id(), false)))
+	hud.leave.connect(func() -> void: to_menu())
 	hud.fullscreen.connect(func() -> void: set_fullscreen(not _is_full()))
 	hud.race.hide()
 	get_window().size_changed.connect(_fit_render)
@@ -94,9 +98,10 @@ func _ready() -> void:
 	_setup_garage()
 	_menu_view()
 	multiplayer.peer_disconnected.connect(_peer_left)
-	multiplayer.connected_to_server.connect(func() -> void:
-		hud.status.text = "Подключено, ждём старт"
-		pick.rpc_id(1, model))
+	multiplayer.connected_to_server.connect(_open_lobby)
+	multiplayer.peer_connected.connect(func(id: int) -> void:
+		hint = "" if lobby or me == null else "Друг подключился. Enter: в лобби"
+		seat.rpc_id(id, model, _agreed.get(multiplayer.get_unique_id(), false)))
 	multiplayer.connection_failed.connect(func() -> void: to_menu("Не удалось подключиться"))
 	multiplayer.server_disconnected.connect(func() -> void: to_menu("Друг вышел из игры"))
 	var mp := multiplayer as SceneMultiplayer
@@ -142,10 +147,12 @@ func _show_parade() -> void:
 		c.transform = _stand(k)
 
 
-## Место машины в ряду: выбранная выезжает вперёд.
+## Место машины в ряду. Все стоят под одним углом, а выбранная выезжает прямо вперёд:
+## так машины не задевают друг друга ни стоя, ни на ходу. Ряд умещается между стенами.
 func _stand(k: int) -> Transform3D:
-	var mine: bool = Specs.ORDER[k] == model
-	return Transform3D(Basis(Vector3.UP, -0.75 if mine else -0.4), Vector3((k - (Specs.ORDER.size() - 1) / 2.0) * 3.0, 0, -2.6 if mine else 0.0))
+	var turn := Basis(Vector3.UP, -0.55)
+	var ahead := 2.8 if Specs.ORDER[k] == model else 0.0
+	return Transform3D(turn, Vector3((k - (Specs.ORDER.size() - 1) / 2.0) * 3.2 - 0.6, 0, 0) + turn * Vector3.FORWARD * ahead)
 
 
 func _menu_view() -> void:
@@ -196,7 +203,9 @@ func _setup_garage() -> void:
 		_rev()
 		file.load(SETTINGS)
 		file.set_value("car", "model", model)
-		file.save(SETTINGS))
+		file.save(SETTINGS)
+		if lobby:
+			set_ready(false))  # другая машина: подтвердить заново
 
 
 # --- Экран ----------------------------------------------------------------
@@ -301,12 +310,11 @@ func play_host() -> void:
 		return
 	multiplayer.multiplayer_peer = peer
 	_online = true
-	_start([1])
-	hint = "Ждём друга. Адрес: " + ", ".join(_my_addresses())
+	_open_lobby()
 
 
 func play_join(address: String) -> void:
-	_load_garage()  # до подключения: гонка начнётся сразу после него
+	_load_garage()
 	_close_net()
 	address = address.strip_edges()
 	if address.is_empty():
@@ -323,16 +331,25 @@ func play_join(address: String) -> void:
 
 func to_menu(message := "") -> void:
 	_close_net()
+	_show_menu()
+	hud.status.text = message
+
+
+func _show_menu() -> void:
 	_clear_cars()
 	_menu_view()
 	hud.race.hide()
 	hud.menu.show()
+	hud.show_lobby(lobby)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	hud.status.text = message
 
 
 func _close_net() -> void:
 	_online = false
+	lobby = false
+	hint = ""
+	_picks.clear()
+	_agreed.clear()
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -360,24 +377,77 @@ func _check_version(id: int, data: PackedByteArray) -> void:
 	var text := "Версии игры разные: у друга %s, у вас %s. Обновитесь" % [theirs, _version()]
 	if multiplayer.is_server():
 		hint = text
+		_show_seats()
 	else:
 		to_menu.call_deferred(text)
 
 
-## Друг подключился и сообщил свою машину: начинаем гонку.
-@rpc("any_peer", "reliable")
-func pick(car: String) -> void:
-	if multiplayer.is_server():
-		var id := multiplayer.get_remote_sender_id()
-		_picks[id] = car if car in Specs.CARS else SPARE
-		_start([1, id])
+# --- Лобби ----------------------------------------------------------------
+
+func _open_lobby() -> void:
+	if lobby:
+		return
+	lobby = true
+	hint = ""
+	_picks[multiplayer.get_unique_id()] = model
+	_show_menu()
+	_show_seats()
+
+
+func set_ready(on: bool) -> void:
+	seat.rpc(model, on)
+
+
+## Игрок сообщает всем свою машину и готовность. Когда готовы оба, хост даёт старт.
+@rpc("any_peer", "reliable", "call_local")
+func seat(car: String, is_set: bool) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	_picks[id] = car if car in Specs.CARS else SPARE
+	_agreed[id] = is_set
+	_show_seats()
+	var players := [1]
+	players.append_array(multiplayer.get_peers())
+	if lobby and multiplayer.is_server() and players.size() > 1 and players.all(func(p: int) -> bool: return _agreed.get(p, false)):
+		_start(players)
+
+
+func _show_seats() -> void:
+	if not lobby:
+		return
+	var my_id := multiplayer.get_unique_id()
+	var peers := multiplayer.get_peers()
+	var rows := [["Вы", Specs.CARS[model].title, _agreed.get(my_id, false)]]
+	var note := hint
+	if peers.is_empty():
+		rows.append(["Друг", "ещё не подключился", null])
+		note += "\nВаш адрес для друга:\n" + "\n".join(_my_addresses())
+	else:
+		rows.append(["Друг", Specs.CARS[_picks[peers[0]]].title if _picks.has(peers[0]) else "", _agreed.get(peers[0], false)])
+		note += "\nЗадержка %d мс. Старт, когда готовы оба" % roundi(rtt * 1000.0)
+	hud.show_seats(rows, note.strip_edges())
+
+
+## Вернуться в лобби можно, когда никто из друзей уже не едет.
+func _race_over() -> bool:
+	var my_id := multiplayer.get_unique_id()
+	var others := cars.keys().filter(func(id: int) -> bool: return id > 0 and id != my_id)
+	return others.is_empty() or finished.has(my_id) and others.all(func(id: int) -> bool: return finished.has(id))
+
+
+@rpc("any_peer", "reliable", "call_local")
+func back_to_lobby() -> void:
+	if me and _race_over():
+		_open_lobby()
 
 
 func _peer_left(id: int) -> void:
+	_picks.erase(id)
+	_agreed.erase(id)
 	if cars.has(id):
 		cars[id].queue_free()
 		cars.erase(id)
 	hint = "Друг отключился"
+	_show_seats()
 
 
 # --- Гонка ----------------------------------------------------------------
@@ -411,6 +481,8 @@ func _owns(peer: int, id: int) -> bool:
 func start_race(ids: Array, models: Array) -> void:
 	_clear_cars()
 	hint = ""
+	lobby = false
+	_agreed.clear()
 	var my_id := multiplayer.get_unique_id()
 	for k in ids.size():
 		var car := Car.new()
@@ -547,14 +619,16 @@ func _say(text: String) -> void:
 
 
 func _physics_process(dt: float) -> void:
+	_tick += 1
+	var linked := _online and not multiplayer.get_peers().is_empty()
+	if linked and _tick % 60 == 0:
+		ping.rpc(Time.get_ticks_msec())
 	if me == null:
 		return
 	clock += dt
 	_countdown_sound()
 	for c: Car in cars.values():
 		c.locked = clock < 0.0
-	_tick += 1
-	var linked := _online and not multiplayer.get_peers().is_empty()
 	var humans := []
 	for id: int in cars:
 		if id > 0:
@@ -578,9 +652,6 @@ func _physics_process(dt: float) -> void:
 				c.pace = maxf(c.pace, 1.03)
 		if linked and _tick % (2 if c == me else 4) == 0:
 			car_state.rpc.callv([id] + c.net_state())
-	if linked:
-		if _tick % 60 == 0:
-			ping.rpc(Time.get_ticks_msec())
 
 
 @rpc("any_peer", "unreliable_ordered", "call_remote", 1)
@@ -600,7 +671,7 @@ func ping(sent: int) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if fake_lag > 0.0:
 		await get_tree().create_timer(fake_lag).timeout
-	if cars.has(id):
+	if id in multiplayer.get_peers():
 		pong.rpc_id(id, sent)
 
 
@@ -609,6 +680,7 @@ func pong(sent: int) -> void:
 	if fake_lag > 0.0:
 		await get_tree().create_timer(fake_lag).timeout
 	rtt = lerpf(rtt, clampf((Time.get_ticks_msec() - sent) / 1000.0, 0.0, 0.6), 0.3)
+	_show_seats()
 
 
 func _countdown_sound() -> void:
@@ -649,7 +721,7 @@ func _process(dt: float) -> void:
 	if finished.has(my_id):
 		big = "ФИНИШ" if cars.size() == 1 else ("ПОБЕДА!" if _place(my_id) == 1 else "%d МЕСТО" % _place(my_id))
 		text = "Время " + hud.clock(finished[my_id])
-		text += "    Enter: ещё раз" if multiplayer.is_server() else "    Новую гонку запускает хост"
+		text += "    Enter: ещё раз" if not _online else "    Enter: в лобби" if _race_over() else "    Друг ещё едет"
 	elif me.linear_velocity.dot(track.fwd[me.idx]) < -4.0 and me.speed() > 8.0:
 		text = "Вы едете в обратную сторону"
 	news_t -= dt
@@ -709,10 +781,13 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e.is_action_pressed("mute"):
 		AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0))
 	elif e.is_action_pressed("menu"):
-		if me:
+		if me or lobby:
 			to_menu()
-	elif e.is_action_pressed("restart") and me and multiplayer.is_server():
-		_start(cars.keys().filter(func(id: int) -> bool: return id > 0))
+	elif e.is_action_pressed("restart") and me:
+		if not _online:
+			_start([1])
+		elif _race_over():
+			back_to_lobby.rpc()
 
 
 # --- Настройка ------------------------------------------------------------

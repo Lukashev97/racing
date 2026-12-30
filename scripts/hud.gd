@@ -7,6 +7,8 @@ signal join(address: String)
 signal fullscreen
 signal graphics
 signal car_step(step: int)
+signal ready_toggled
+signal leave
 
 const YELLOW := Color(1.0, 0.85, 0.1)
 
@@ -31,6 +33,12 @@ var _rows := []
 var _boost_text := ""
 var _boost_left := 0.0
 var _drift_left := 0.0
+var _main: Control
+var _first: Button
+var _lobby: Control
+var _seats := []  # строки лобби: [имя и машина, готовность]
+var _note: Label
+var _agreed: Button
 var _car_title: Label
 var _car_note: Label
 var _car_author: Label
@@ -89,17 +97,9 @@ func _build_menu() -> void:
 	menu.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 	shade.offset_right = 700.0
-	var center := CenterContainer.new()
-	menu.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-	center.offset_right = 700.0
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	box.custom_minimum_size.x = 460
-	center.add_child(box)
-	var title := _label(box, 64, Control.PRESET_TOP_LEFT, Vector2.ZERO)
-	title.text = "RACING"
-	var first := _button(box, "Ехать одному", func() -> void: solo.emit())
+	var box := _column("RACING")
+	_main = box.get_parent()
+	_first = _button(box, "Ехать одному", func() -> void: solo.emit())
 	_button(box, "Создать игру для друга", func() -> void: host.emit())
 	address = LineEdit.new()
 	address.placeholder_text = "IP-адрес друга"
@@ -130,8 +130,70 @@ func _build_menu() -> void:
 	var keys := _label(box, 18, Control.PRESET_TOP_LEFT, Vector2.ZERO)
 	keys.add_theme_color_override("font_color", Color(0.85, 0.87, 0.9))
 	keys.text = "Влево и вправо: выбрать машину\nWASD или стрелки: езда\nПробел в повороте: занос    Shift: нитро\nR: вернуться на трассу    Enter: рестарт    Esc: меню    F: экран    M: звук\n\nГеймпад: RT газ, LT тормоз, X занос, A нитро, Y возврат\nСиний баллон: нитро    Зелёный щит: броня    Трамплин: ускорение"
-	first.grab_focus()
+	_first.grab_focus()
+	_build_lobby()
 	_build_garage()
+
+
+## Столбик по центру тёмной полосы слева.
+func _column(heading: String) -> VBoxContainer:
+	var center := CenterContainer.new()
+	menu.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	center.offset_right = 700.0
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	box.custom_minimum_size.x = 460
+	center.add_child(box)
+	_label(box, 64, Control.PRESET_TOP_LEFT, Vector2.ZERO).text = heading
+	return box
+
+
+func _build_lobby() -> void:
+	var box := _column("ЛОББИ")
+	_lobby = box.get_parent()
+	_lobby.hide()
+	for k in 2:
+		var panel := PanelContainer.new()
+		var back := StyleBoxFlat.new()
+		back.bg_color = Color(1, 1, 1, 0.08)
+		back.set_corner_radius_all(10)
+		back.set_content_margin_all(14)
+		panel.add_theme_stylebox_override("panel", back)
+		box.add_child(panel)
+		var row := HBoxContainer.new()
+		panel.add_child(row)
+		var who := Label.new()
+		who.add_theme_font_size_override("font_size", 24)
+		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(who)
+		var state := Label.new()
+		state.add_theme_font_size_override("font_size", 24)
+		row.add_child(state)
+		_seats.append([who, state])
+	_agreed = _button(box, "Готов", func() -> void: ready_toggled.emit())
+	_button(box, "Выйти из лобби", func() -> void: leave.emit())
+	_note = _label(box, 22, Control.PRESET_TOP_LEFT, Vector2.ZERO)
+	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var tip := _label(box, 18, Control.PRESET_TOP_LEFT, Vector2.ZERO)
+	tip.add_theme_color_override("font_color", Color(0.85, 0.87, 0.9))
+	tip.text = "Влево и вправо: выбрать машину"
+
+
+func show_lobby(on: bool) -> void:
+	_lobby.visible = on
+	_main.visible = not on
+	(_agreed if on else _first).grab_focus()
+
+
+## Строка: [имя, машина, готов? или null, если ещё не подключился]. Первая всегда своя.
+func show_seats(rows: Array, note: String) -> void:
+	for k in rows.size():
+		_seats[k][0].text = "%s\n%s" % [rows[k][0], rows[k][1]]
+		_seats[k][1].text = "" if rows[k][2] == null else "ГОТОВ" if rows[k][2] else "не готов"
+		_seats[k][1].add_theme_color_override("font_color", Color(0.45, 1.0, 0.55) if rows[k][2] else Color(0.65, 0.68, 0.73))
+	_agreed.text = "Не готов" if rows[0][2] else "Готов"
+	_note.text = note
 
 
 ## Карточка выбранной машины справа внизу.

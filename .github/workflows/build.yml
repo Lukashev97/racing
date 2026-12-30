@@ -43,6 +43,7 @@ jobs:
           timeout 300 "$GODOT" --headless --path . --fixed-fps 120 -s tests/finish_check.gd > finish.txt 2>&1 & h=$!
           code=0
           for p in $a $b $c $d $e $f $g $h; do wait $p || code=1; done
+          python3 tests/lobby_check.py || code=1  # отдельно: две копии игры идут в реальном времени
           cat drive.txt race.txt cars.txt wreck.txt boost.txt finish.txt update.txt sound.txt
           exit $code
 
