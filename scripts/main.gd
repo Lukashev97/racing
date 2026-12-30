@@ -96,6 +96,7 @@ func _ready() -> void:
 	_load_screen_mode()
 	_setup_graphics()
 	_setup_audio()
+	_setup_language()
 	_setup_garage()
 	_menu_view()
 	multiplayer.peer_disconnected.connect(_peer_left)
@@ -206,9 +207,34 @@ func _setup_garage() -> void:
 		_rev()
 		file.load(SETTINGS)
 		file.set_value("car", "model", model)
-		file.save(SETTINGS)
+		_save(file)
 		if lobby:
 			set_ready(false))  # другая машина: подтвердить заново
+
+
+## Проверки идут без экрана и не должны менять настройки игрока.
+func _save(file: ConfigFile) -> void:
+	if DisplayServer.get_name() != "headless":
+		file.save(SETTINGS)
+
+
+func _setup_language() -> void:
+	var file := ConfigFile.new()
+	file.load(SETTINGS)
+	set_language(str(file.get_value("ui", "language", "ru")))
+	hud.language.connect(func(locale: String) -> void:
+		set_language(locale)
+		file.load(SETTINGS)
+		file.set_value("ui", "language", locale)
+		_save(file))
+
+
+func set_language(locale: String) -> void:
+	locale = "en" if locale == "en" else "ru"
+	preload("res://scripts/lang.gd").use(locale)
+	hud.show_language(locale)
+	hud.show_car(model)
+	hud.status.text = ""
 
 
 # --- Экран ----------------------------------------------------------------
@@ -241,7 +267,7 @@ func set_fullscreen(on: bool, save := true) -> void:
 		var file := ConfigFile.new()
 		file.load(SETTINGS)
 		file.set_value("screen", "fullscreen", on)
-		file.save(SETTINGS)
+		_save(file)
 
 
 func _setup_audio() -> void:
@@ -259,7 +285,7 @@ func _setup_audio() -> void:
 		AudioServer.set_bus_mute(0, false)
 		file.load(SETTINGS)
 		file.set_value("audio", "volume", v)
-		file.save(SETTINGS)
+		_save(file)
 		_beep.stream = load("res://sounds/beep.wav")
 		_beep.play())
 
@@ -273,7 +299,7 @@ func _setup_graphics() -> void:
 		set_fast(not fast)
 		file.load(SETTINGS)
 		file.set_value("screen", "fast", fast)
-		file.save(SETTINGS))
+		_save(file))
 
 
 func set_fast(on: bool) -> void:
@@ -282,6 +308,7 @@ func set_fast(on: bool) -> void:
 	_env.glow_enabled = not on
 	_sun.directional_shadow_max_distance = 110.0 if on else 260.0
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if on else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	get_window().anisotropic_filtering_level = Viewport.ANISOTROPY_16X  # настройка проекта с обновлением не приходит
 	get_window().msaa_3d = Viewport.MSAA_DISABLED if on else Viewport.MSAA_4X
 	get_window().screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
 	hud.show_graphics(on)
@@ -309,7 +336,7 @@ func play_host() -> void:
 	_close_net()
 	var peer := ENetMultiplayerPeer.new()
 	if peer.create_server(port, 1) != OK:
-		hud.status.text = "Порт %d занят: игра уже запущена?" % port
+		hud.status.text = tr("Порт %d занят: игра уже запущена?") % port
 		return
 	multiplayer.multiplayer_peer = peer
 	_online = true
@@ -329,7 +356,7 @@ func play_join(address: String) -> void:
 		return
 	multiplayer.multiplayer_peer = peer
 	_online = true
-	hud.status.text = "Подключаемся к %s..." % address
+	hud.status.text = tr("Подключаемся к %s...") % address
 
 
 func to_menu(message := "") -> void:
@@ -371,7 +398,7 @@ static func addresses(interfaces: Array) -> PackedStringArray:
 			if tailscale:
 				a += " (Tailscale)"
 			elif a.begins_with("100.") and second >= 64 and second < 128:
-				a += " (VPN, не Tailscale)"
+				a += " (%s)" % TranslationServer.translate("VPN, не Tailscale")
 			out.append(a)
 	return out
 
@@ -386,7 +413,7 @@ func _check_version(id: int, data: PackedByteArray) -> void:
 	if theirs == _version():
 		(multiplayer as SceneMultiplayer).complete_auth(id)
 		return
-	var text := "Версии игры разные: у друга %s, у вас %s. Обновитесь" % [theirs, _version()]
+	var text := tr("Версии игры разные: у друга %s, у вас %s. Обновитесь") % [theirs, _version()]
 	if multiplayer.is_server():
 		hint = text
 		_show_seats()
@@ -429,13 +456,13 @@ func _show_seats() -> void:
 	var my_id := multiplayer.get_unique_id()
 	var peers := multiplayer.get_peers()
 	var rows := [["Вы", Specs.CARS[model].title, _agreed.get(my_id, false)]]
-	var note := hint
+	var note := tr(hint)
 	if peers.is_empty():
 		rows.append(["Друг", "ещё не подключился", null])
-		note += "\nВаш адрес для друга:\n" + "\n".join(addresses(IP.get_local_interfaces()))
+		note += "\n" + tr("Ваш адрес для друга:") + "\n" + "\n".join(addresses(IP.get_local_interfaces()))
 	else:
 		rows.append(["Друг", Specs.CARS[_picks[peers[0]]].title if _picks.has(peers[0]) else "", _agreed.get(peers[0], false)])
-		note += "\nЗадержка %d мс. Старт, когда готовы оба" % roundi(rtt * 1000.0)
+		note += "\n" + tr("Задержка %d мс. Старт, когда готовы оба") % roundi(rtt * 1000.0)
 	hud.show_seats(rows, note.strip_edges())
 
 
@@ -609,13 +636,13 @@ func knock(by: int, victim: int, push: Vector3) -> void:
 	v.wreck(push)
 	if by == victim:
 		if v == me:
-			_say("АВАРИЯ!")
+			_say(tr("АВАРИЯ!"))
 		return
 	a.reward()
 	if a == me:
-		_say("НОКДАУН! " + v.title)
+		_say(tr("НОКДАУН! %s") % tr(v.title))
 	elif v == me:
-		_say("Вас сбил " + a.title)
+		_say(tr("Вас сбил %s") % tr(a.title))
 
 
 @rpc("any_peer", "reliable", "call_local")
@@ -628,7 +655,7 @@ func take(id: int, spot: int) -> void:
 	pickups.take(spot)
 	cars[id].give(pickups.spots[spot].kind)
 	if cars[id] == me:
-		hud.show_boost("НИТРО +%d%%" % roundi(Car.PICKUP_NITRO * 100.0) if pickups.spots[spot].kind == Pickups.NITRO else "")
+		hud.show_boost(tr("НИТРО +%d%%") % roundi(Car.PICKUP_NITRO * 100.0) if pickups.spots[spot].kind == Pickups.NITRO else "")
 
 
 func _say(text: String) -> void:
@@ -731,17 +758,17 @@ func _process(dt: float) -> void:
 		return
 	var my_id := multiplayer.get_unique_id()
 	var big := ""
-	var text := hint
+	var text := tr(hint)
 	if clock < 0.0:
 		big = str(clampi(ceili(-clock), 1, 3))
 	elif clock < 1.0:
-		big = "СТАРТ!"
+		big = tr("СТАРТ!")
 	if finished.has(my_id):
-		big = "ФИНИШ" if cars.size() == 1 else ("ПОБЕДА!" if _place(my_id) == 1 else "%d МЕСТО" % _place(my_id))
-		text = "Время " + hud.clock(finished[my_id])
-		text += "    Enter: ещё раз" if not _online else "    Enter: в лобби" if _race_over() else "    Друг ещё едет"
+		big = tr("ФИНИШ") if cars.size() == 1 else (tr("ПОБЕДА!") if _place(my_id) == 1 else tr("%d МЕСТО") % _place(my_id))
+		text = tr("Время %s") % hud.clock(finished[my_id])
+		text += "    " + tr("Enter: ещё раз" if not _online else "Enter: в лобби" if _race_over() else "Друг ещё едет")
 	elif me.linear_velocity.dot(track.fwd[me.idx]) < -4.0 and me.speed() > 8.0:
-		text = "Вы едете в обратную сторону"
+		text = tr("Вы едете в обратную сторону")
 	news_t -= dt
 	if news_t > 0.0:
 		big = news
@@ -753,7 +780,7 @@ func _process(dt: float) -> void:
 	hud.show_results(_results() if finished.has(my_id) else [])
 	hud.show_instruments(cam.show_t < 0.0)
 	if _online and not multiplayer.get_peers().is_empty() and text.is_empty():
-		text = "Задержка %d мс" % roundi(rtt * 1000.0)
+		text = tr("Задержка %d мс") % roundi(rtt * 1000.0)
 	var time: float = finished.get(my_id, clock)
 	hud.update_race(me, _place(my_id), cars.size(), floori(me.travel / track.length) + 1, LAPS, time, big, text, _board(), dt)
 	var k := clampf(me.speed() / Car.NITRO_SPEED - 0.45, 0, 1) * 0.10 + (0.07 if me.nitro_on else 0.0)
@@ -772,7 +799,7 @@ func _results() -> Array:
 		var gap := ""
 		if finished.has(id):
 			time = hud.clock(finished[id])
-			gap = "" if id == ids[0] else "+%.2f с" % (finished[id] - finished[ids[0]])
+			gap = "" if id == ids[0] else tr("+%.2f с") % (finished[id] - finished[ids[0]])
 		return [str(_place(id)), c.title, Specs.CARS[c.model].title, time, gap, c == me])
 
 
@@ -784,10 +811,10 @@ func _board() -> String:
 	var out := PackedStringArray()
 	for k in ids.size():
 		var c: Car = cars[ids[k]]
-		var gap := "%+d м" % roundi(c.travel - me.travel) if c != me else ""
+		var gap := tr("%+d м") % roundi(c.travel - me.travel) if c != me else ""
 		if finished.has(ids[k]):
 			gap = hud.clock(finished[ids[k]])
-		out.append("%d  %s  %s" % [k + 1, c.title, gap])
+		out.append("%d  %s  %s" % [k + 1, tr(c.title), gap])
 	return "\n".join(out)
 
 

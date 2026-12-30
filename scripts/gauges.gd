@@ -108,9 +108,9 @@ func _draw_dial(at: Vector2) -> void:
 	var needle := Vector2.from_angle(dial_angle(_rpm))
 	draw_line(at + needle * 46.0, at + needle * (RADIUS - 12.0), Color(1, 0.25, 0.15) if over else YELLOW, 4.0, true)
 	_text(font, at + Vector2(0, -4), str(roundi(car.speed() * 3.6)), 44, Color.WHITE)
-	_text(font, at + Vector2(0, 24), "км/ч", 15, Color(0.8, 0.83, 0.88))
+	_text(font, at + Vector2(0, 24), tr("км/ч"), 15, Color(0.8, 0.83, 0.88))
 	_text(font, at + Vector2(0, RADIUS - 28.0), str(car.audio.gear + 1), 36, Color(1, 0.3, 0.2) if over else YELLOW)
-	_text(font, at + Vector2(0, RADIUS - 4.0), "передача", 12, Color(0.8, 0.83, 0.88))
+	_text(font, at + Vector2(0, RADIUS - 4.0), tr("передача"), 12, Color(0.8, 0.83, 0.88))
 
 
 ## Текст с центром в точке.

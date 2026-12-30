@@ -1,5 +1,5 @@
 # Каждый push проверяется. Тег vX.Y.Z после проверок становится выпуском,
-# который игра находит сама. Выпустить: tools/release.sh 0.4.0 "что нового"
+# который игра находит сама. Выпустить: tools/release.sh 0.4.0 "что нового" "what is new"
 name: build
 on:
   push:
@@ -41,10 +41,11 @@ jobs:
           timeout 300 "$GODOT" --headless --path . --fixed-fps 120 -s tests/wreck_check.gd > wreck.txt 2>&1 & f=$!
           timeout 300 "$GODOT" --headless --path . --fixed-fps 120 -s tests/boost_check.gd > boost.txt 2>&1 & g=$!
           timeout 300 "$GODOT" --headless --path . --fixed-fps 120 -s tests/finish_check.gd > finish.txt 2>&1 & h=$!
+          timeout 300 "$GODOT" --headless --path . -s tests/lang_check.gd > lang.txt 2>&1 & i=$!
           code=0
-          for p in $a $b $c $d $e $f $g $h; do wait $p || code=1; done
+          for p in $a $b $c $d $e $f $g $h $i; do wait $p || code=1; done
           python3 tests/lobby_check.py || code=1  # отдельно: две копии игры идут в реальном времени
-          cat drive.txt race.txt cars.txt wreck.txt boost.txt finish.txt update.txt sound.txt
+          cat drive.txt race.txt cars.txt wreck.txt boost.txt finish.txt lang.txt update.txt sound.txt
           exit $code
 
   release:

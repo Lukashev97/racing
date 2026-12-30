@@ -13,6 +13,8 @@ var _url := SITE + "/download/"
 var _step := Step.IDLE
 var _found := {}
 var _status: Label
+var _text := ""
+var _args := []
 var _button: Button
 var _http: HTTPRequest
 
@@ -42,10 +44,10 @@ func _ready() -> void:
 	_http.use_threads = true
 	_http.timeout = 20.0
 	add_child(_http)
-	_show(Step.IDLE, "Версия " + version)
+	_show(Step.IDLE, "Версия %s", [version])
 	if version == "dev":
+		_show(Step.IDLE, "Версия для разработки, обновления выключены")
 		_button.disabled = true
-		_status.text = "Версия для разработки, обновления выключены"
 		return
 	get_tree().create_timer(2.0).timeout.connect(_mark_good)
 	if _setting("check"):
@@ -84,16 +86,35 @@ func _mark_good() -> void:
 		state.save(DIR + "/state.cfg")
 
 
-func _show(step: Step, text: String) -> void:
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and _status:
+		_write()
+
+
+## Надпись помним по частям, чтобы сменить её вместе с языком.
+func _show(step: Step, text: String, args := []) -> void:
 	_step = step
-	_status.text = text
+	_text = text
+	_args = args
+	_write()
 	_button.disabled = step in [Step.CHECKING, Step.LOADING]
-	_button.text = {
-		Step.IDLE: "Проверить обновления", Step.CHECKING: "Проверяем...", Step.LOADING: "Скачиваем...",
-		Step.FOUND: "Обновить до " + str(_found.get("version", "")), Step.READY: "Перезапустить и обновить",
-		Step.NEED_INSTALL: "Открыть страницу загрузки"}[step]
 	if step == Step.READY and "--update-now" in OS.get_cmdline_user_args():
 		_pressed.call_deferred()  # для проверки перезапуска без мыши
+
+
+func _write() -> void:
+	var args := _args.map(func(a: Variant) -> Variant: return _notes() if a is StringName else a)
+	_status.text = tr(_text) % args if args else tr(_text)
+	_button.text = {
+		Step.IDLE: "Проверить обновления", Step.CHECKING: "Проверяем...", Step.LOADING: "Скачиваем...",
+		Step.FOUND: tr("Обновить до %s") % _found.get("version", ""), Step.READY: "Перезапустить и обновить",
+		Step.NEED_INSTALL: "Открыть страницу загрузки"}[_step]
+
+
+## Описание выпуска: русский текст, пустая строка, английский.
+func _notes() -> String:
+	var parts: PackedStringArray = _found.notes.split("\n\n", false)
+	return "" if parts.is_empty() else parts[-1] if TranslationServer.get_locale() == "en" else parts[0]
 
 
 func _pressed() -> void:
@@ -110,12 +131,12 @@ func _pressed() -> void:
 
 
 func check(by_hand := false) -> void:
-	_show(Step.CHECKING, "Версия " + version)
+	_show(Step.CHECKING, "Версия %s", [version])
 	_http.download_file = ""
 	_http.body_size_limit = 100000
 	_http.timeout = 20.0
 	if _http.request(_url + "manifest.json") != OK:
-		_show(Step.IDLE, "Не удалось проверить обновления. Версия " + version)
+		_show(Step.IDLE, "Не удалось проверить обновления. Версия %s", [version])
 		return
 	var r: Array = await _http.request_completed
 	var data: Variant = null
@@ -123,21 +144,21 @@ func check(by_hand := false) -> void:
 		data = JSON.parse_string((r[3] as PackedByteArray).get_string_from_utf8())
 	_found = _read_manifest(data)
 	if _found.is_empty():
-		_show(Step.IDLE, "Не удалось проверить обновления. Версия " + version)
+		_show(Step.IDLE, "Не удалось проверить обновления. Версия %s", [version])
 		return
 	if not _newer(_found.version, version):
-		_show(Step.IDLE, "Версия %s, самая новая" % version)
+		_show(Step.IDLE, "Версия %s, самая новая", [version])
 		return
 	var v := Engine.get_version_info()
 	if _found.engine != "%d.%d.%d" % [v.major, v.minor, v.patch]:
-		_show(Step.NEED_INSTALL, "Вышла версия %s. Её нужно скачать целиком" % _found.version)
+		_show(Step.NEED_INSTALL, "Вышла версия %s. Её нужно скачать целиком", [_found.version])
 		return
 	var state := ConfigFile.new()
 	state.load(DIR + "/state.cfg")
 	if state.get_value("pack", "version", "") == _found.version:
-		_show(Step.READY, "Версия %s уже скачана" % _found.version)
+		_show(Step.READY, "Версия %s уже скачана", [_found.version])
 		return
-	_show(Step.FOUND, "Вышла версия %s, %.1f МБ\n%s" % [_found.version, _found.size / 1048576.0, _found.notes])
+	_show(Step.FOUND, "Вышла версия %s, %.1f МБ\n%s", [_found.version, _found.size / 1048576.0, &"notes"])
 	if _setting("auto") and not by_hand and state.get_value("pack", "bad", "") != _found.version:
 		_download()
 
@@ -152,7 +173,7 @@ func _read_manifest(data: Variant) -> Dictionary:
 	var f: Variant = data.files.get(OS.get_name())
 	if not f is Dictionary:
 		return {}
-	var out := {version = str(data.get("version")), engine = str(data.get("engine")), notes = str(data.get("notes", "")).left(300),
+	var out := {version = str(data.get("version")), engine = str(data.get("engine")), notes = str(data.get("notes", "")).left(600),
 		file = str(f.get("name")), sha256 = str(f.get("sha256")), size = int(f.get("size", 0))}
 	if not name_re.search(out.file) or not ver_re.search(out.version) or not sha_re.search(out.sha256) or out.size <= 0:
 		return {}
@@ -185,7 +206,7 @@ func _download() -> void:
 	state.set_value("pack", "engine", _found.engine)
 	state.set_value("pack", "tries", 0)
 	state.save(DIR + "/state.cfg")
-	_show(Step.READY, "Версия %s скачана, включится при следующем запуске\n%s" % [_found.version, _found.notes])
+	_show(Step.READY, "Версия %s скачана, включится при следующем запуске\n%s", [_found.version, &"notes"])
 
 
 func _process(_dt: float) -> void:

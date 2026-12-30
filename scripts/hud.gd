@@ -9,6 +9,9 @@ signal graphics
 signal car_step(step: int)
 signal ready_toggled
 signal leave
+signal language(locale: String)
+
+const Lang := preload("res://scripts/lang.gd")
 
 const YELLOW := Color(1.0, 0.85, 0.1)
 
@@ -17,6 +20,7 @@ var race: Control
 var status: Label
 var address: LineEdit
 var volume: HSlider
+var _flags := {}
 var _mode: Button
 var _graphics: Button
 var _board: Label
@@ -99,6 +103,7 @@ func _build_menu() -> void:
 	shade.offset_right = 700.0
 	var box := _column("RACING")
 	_main = box.get_parent()
+	_build_flags(box)
 	_first = _button(box, "Ехать одному", func() -> void: solo.emit())
 	_button(box, "Создать игру для друга", func() -> void: host.emit())
 	address = LineEdit.new()
@@ -135,6 +140,37 @@ func _build_menu() -> void:
 	_build_garage()
 
 
+func _build_flags(box: Control) -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	box.add_child(row)
+	box.move_child(row, 0)
+	box.get_child(1).reparent(row)  # в одной строке с названием: на экране 16:9 меню и так во всю высоту
+	for locale: String in Lang.FLAGS:
+		var b := _button(row, "", func() -> void: language.emit(locale))
+		b.icon = Lang.flag(locale)
+		b.expand_icon = true
+		b.custom_minimum_size = Vector2(72, 50)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.tooltip_text = {"ru": "Русский", "en": "English"}[locale]
+		_flags[locale] = b
+
+
+## Выбранный флаг яркий и в жёлтой рамке.
+func show_language(locale: String) -> void:
+	for key: String in _flags:
+		var frame := StyleBoxFlat.new()
+		frame.bg_color = Color(1, 1, 1, 0.08)
+		frame.set_corner_radius_all(6)
+		frame.set_content_margin_all(5)
+		frame.set_border_width_all(3 if key == locale else 0)
+		frame.border_color = YELLOW
+		for state in ["normal", "hover", "pressed"]:
+			_flags[key].add_theme_stylebox_override(state, frame)
+		_flags[key].self_modulate.a = 1.0 if key == locale else 0.55
+
+
 ## Столбик по центру тёмной полосы слева.
 func _column(heading: String) -> VBoxContainer:
 	var center := CenterContainer.new()
@@ -142,7 +178,7 @@ func _column(heading: String) -> VBoxContainer:
 	center.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 	center.offset_right = 700.0
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 6)
 	box.custom_minimum_size.x = 460
 	center.add_child(box)
 	_label(box, 64, Control.PRESET_TOP_LEFT, Vector2.ZERO).text = heading
@@ -189,7 +225,7 @@ func show_lobby(on: bool) -> void:
 ## Строка: [имя, машина, готов? или null, если ещё не подключился]. Первая всегда своя.
 func show_seats(rows: Array, note: String) -> void:
 	for k in rows.size():
-		_seats[k][0].text = "%s\n%s" % [rows[k][0], rows[k][1]]
+		_seats[k][0].text = "%s\n%s" % [tr(rows[k][0]), tr(rows[k][1])]
 		_seats[k][1].text = "" if rows[k][2] == null else "ГОТОВ" if rows[k][2] else "не готов"
 		_seats[k][1].add_theme_color_override("font_color", Color(0.45, 1.0, 0.55) if rows[k][2] else Color(0.65, 0.68, 0.73))
 	_agreed.text = "Не готов" if rows[0][2] else "Готов"
@@ -262,7 +298,7 @@ func show_car(model: String) -> void:
 	var s: Dictionary = Specs.CARS[model]
 	_car_title.text = s.title
 	_car_note.text = s.note
-	_car_author.text = "Модель: %s, Sketchfab, CC BY 4.0, изменена" % s.author
+	_car_author.text = tr("Модель: %s, Sketchfab, CC BY 4.0, изменена") % s.author
 	var values := {"Скорость": [s.top, 0.95, 1.06], "Разгон": [s.accel, 0.75, 1.2], "Управление": [s.grip, 0.8, 1.22],
 		"Занос": [s.drift * s.angle * s.charge, 0.4, 2.5], "Тормоза": [s.brake, 0.75, 1.28], "Масса": [s.mass, 0.8, 1.18]}
 	for title: String in values:
@@ -273,7 +309,7 @@ func show_car(model: String) -> void:
 func _button(box: Control, text: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size.y = 48
+	b.custom_minimum_size.y = 42
 	b.add_theme_font_size_override("font_size", 24)
 	b.pressed.connect(action)
 	box.add_child(b)
@@ -283,24 +319,24 @@ func _button(box: Control, text: String, action: Callable) -> Button:
 func update_race(car: Car, place: int, total: int, lap: int, laps: int, time: float, big: String, hint: String, board: String, dt: float) -> void:
 	_board.text = board
 	_gauges.show_race(car, car.rivals, dt)
-	_place.text = "%d/%d МЕСТО" % [place, total] if total > 1 else ""
-	_lap.text = "%d/%d КРУГ\n%s" % [clampi(lap, 1, laps), laps, clock(time)]
+	_place.text = tr("%d/%d МЕСТО") % [place, total] if total > 1 else ""
+	_lap.text = tr("%d/%d КРУГ\n%s") % [clampi(lap, 1, laps), laps, clock(time)]
 	_big.text = big
 	_big.add_theme_font_size_override("font_size", 110 if big.length() < 9 else 56)
 	_hint.text = hint
 	_boost_left -= dt
 	var lines := PackedStringArray()
 	if car.turbo > 0.0:
-		lines.append("УСКОРЕНИЕ!")
+		lines.append(tr("УСКОРЕНИЕ!"))
 	elif _boost_left > 0.0 and _boost_text != "":
 		lines.append(_boost_text)
 	if car.armor > 0.0:
-		lines.append("БРОНЯ %d с" % ceili(car.armor))
+		lines.append(tr("БРОНЯ %d с") % ceili(car.armor))
 	_boost.text = "\n".join(lines)
 	_boost.add_theme_color_override("font_color", Color(0.45, 1.0, 0.55) if car.armor > 0.0 else Color(0.5, 0.85, 1.0))
 	if car.drifting:
 		_drift_left = 1.5
-		_drift.text = "ЗАНОС\n%d м" % roundi(car.drift_m)
+		_drift.text = tr("ЗАНОС\n%d м") % roundi(car.drift_m)
 	_drift_left -= dt
 	_drift.modulate.a = clampf(_drift_left * 2.0, 0, 1)
 
