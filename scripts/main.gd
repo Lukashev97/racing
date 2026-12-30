@@ -1084,7 +1084,6 @@ func _action(title: String, keys: Array, buttons: Array, axis := -1, side := 0) 
 
 func _world() -> void:
 	_sun.light_angular_distance = 0.5
-	_sun.shadow_enabled = true
 	add_child(_sun)
 	var env := _env
 	env.background_mode = Environment.BG_SKY
@@ -1100,6 +1099,12 @@ func _world() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
+
+
+func _exit_tree() -> void:
+	for t: Track in _tracks.values():
+		if t != track:
+			t.free()  # убранные со сцены трассы сами не освобождаются
 
 
 ## Переехать на трассу главы. Построенные трассы держим в памяти: возврат мгновенный.

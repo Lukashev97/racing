@@ -763,6 +763,8 @@ func _build_visual() -> void:
 		fl.visible = false
 		_body.add_child(fl)
 		_flames.append(fl)
+	if track.chapter.NIGHT:
+		_night_lights(tail, shell.get_aabb().position.z)
 	for i in 4:
 		var w: MeshInstance3D = scene.get_node(["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"][i])
 		scene.remove_child(w)
@@ -777,6 +779,50 @@ func _build_visual() -> void:
 		if i >= 2:
 			_smoke.append(_make_smoke(_wheel_at[i] + Vector3(0, -0.5, 0.2)))
 	scene.free()
+
+
+## Фары и ореолы задних фонарей.
+func _night_lights(tail: float, nose: float) -> void:
+	var beam := SpotLight3D.new()
+	beam.visible = driver == Driver.PLAYER  # своим светим по-настоящему, чужим хватает ореолов
+	beam.position = Vector3(0, GROUND + 0.75, nose + 0.1)
+	beam.rotation.x = -0.07
+	beam.spot_range = 70.0
+	beam.spot_angle = 34.0
+	beam.light_energy = 14.0
+	beam.light_color = Color(0.85, 0.92, 1.0)
+	beam.distance_fade_enabled = true
+	beam.distance_fade_begin = 120.0
+	_body.add_child(beam)
+	var fade := Gradient.new()
+	fade.colors = [Color(1.0, 0.35, 0.2), Color(0.45, 0.01, 0.0), Color.BLACK]
+	fade.offsets = [0.0, 0.25, 1.0]
+	var dot := GradientTexture2D.new()
+	dot.gradient = fade
+	dot.fill = GradientTexture2D.FILL_RADIAL
+	dot.fill_from = Vector2(0.5, 0.5)
+	dot.fill_to = Vector2(0.5, 0.0)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.albedo_texture = dot
+	mat.disable_fog = true
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.1, 0.7)
+	quad.material = mat
+	for s: float in [-1.0, 1.0]:
+		var lamp := MeshInstance3D.new()
+		lamp.mesh = quad
+		lamp.position = Vector3(s * 0.72, GROUND + 0.72, tail + 0.12)
+		lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_body.add_child(lamp)
+	var red := OmniLight3D.new()
+	red.position = Vector3(0, GROUND + 0.6, tail + 0.5)
+	red.light_color = Color(1.0, 0.08, 0.03)
+	red.light_energy = 0.9
+	red.omni_range = 5.0
+	_body.add_child(red)
 
 
 func _glow(c: Color, e: float) -> StandardMaterial3D:

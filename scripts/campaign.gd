@@ -5,6 +5,7 @@ extends RefCounted
 # Новая глава: файл в chapters/ по образцу canyon.gd и строка здесь.
 const CHAPTERS: Array[GDScript] = [
 	preload("res://chapters/canyon.gd"),
+	preload("res://chapters/city.gd"),
 ]
 const FILE := "user://campaign.cfg"
 const BOSS_STARS := 9  # столько звёзд из 15 открывают босса

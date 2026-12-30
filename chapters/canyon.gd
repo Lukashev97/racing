@@ -6,6 +6,7 @@ const ID := "canyon"  # под этим именем хранятся звёзд
 const TITLE := "Каньон"
 const PRIZE := "p72"  # машина босса и награда за победу над ним
 const GRIP := 1.0  # сцепление с дорогой вне заноса
+const NIGHT := false  # фары у машин
 const ROAD := "res://shaders/road.gdshader"
 const WALL := "res://shaders/wall.gdshader"
 const POINTS: Array[Vector3] = [
@@ -77,6 +78,7 @@ const EN := {
 static func light(sun: DirectionalLight3D, env: Environment) -> void:
 	sun.rotation_degrees = Vector3(-34, 52, 0)
 	sun.light_energy = 1.55
+	sun.shadow_enabled = true
 	sun.light_color = Color(1.0, 0.83, 0.62)
 	var sky := ShaderMaterial.new()
 	sky.shader = load("res://shaders/sky.gdshader")

@@ -107,6 +107,28 @@ func _initialize() -> void:
 	main.to_menu()
 	check(main.model == "one1" and not main.campaign and main.hud._main.visible, "в главном меню вернулась своя машина")
 	main.play_solo()
+	check(main.track.chapter.ID == "canyon", "обычная гонка идёт в каньоне")
 	check(main.event.is_empty() and main.cars.size() == 5 and main._laps() == 3 and main._goals().is_empty(), "обычная гонка прежняя")
+
+	C._masks[0][5] = 0
+	main.open_campaign()
+	main.hud.chapter_step.emit(1)
+	check(main.track.chapter.ID == "city" and main.pickups.track == main.track and main.pickups.spots.size() == 8, "вторая глава: переехали в город, бусты на месте")
+	check(range(6).all(func(k: int) -> bool: return not C.is_open(1, k)), "вторая глава закрыта, пока Шторм не побеждён")
+	main.play_event(0)
+	check(main.event.is_empty(), "закрытый заезд не запускается")
+	C._masks[0][5] = 1
+	check(C.is_open(1, 0) and not C.is_open(1, 1) and not C.is_open(1, 5), "победа над Штормом открыла первый заезд")
+	C._masks[1] = [7, 1, 1, 1, 1, 0]
+	check(C.is_open(1, 5), "Гром открыт: звёзд %d" % C.total(1, false))
+	await go(5)
+	check(main.cars.size() == 2 and main.cars[-3].model == "revuelto", "дуэль: только Гром на своём Revuelto")
+	main.me.travel = 3 * main.track.length
+	await wait(0.1)
+	check(C.owned() == ["w1", "p72", "revuelto"] and "Revuelto" in main.hint and C.masks(0)[5] == 1, "Гром побеждён, машина ваша, первая глава не тронута")
+	main.open_campaign()
+	main.hud.chapter_step.emit(-1)
+	check(main.chapter == 0 and main.track.chapter.ID == "canyon", "вернулись к первой главе")
+	main.to_menu()
 	print("ИТОГ: ", "всё в порядке" if fails == 0 else "ошибок: %d" % fails)
 	quit(fails)
