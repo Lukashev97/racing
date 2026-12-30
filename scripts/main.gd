@@ -358,12 +358,21 @@ func _close_net() -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 
 
-func _my_addresses() -> PackedStringArray:
+## Диапазон 100.64–100.127 берут и обычные VPN, поэтому Tailscale узнаём по его IPv6 на том же интерфейсе.
+static func addresses(interfaces: Array) -> PackedStringArray:
 	var out := PackedStringArray()
-	for a in IP.get_local_addresses():
-		if a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254."):
+	for net: Dictionary in interfaces:
+		var all: Array = net.addresses
+		var tailscale := all.any(func(a: String) -> bool: return a.to_lower().begins_with("fd7a:115c:a1e0"))
+		for a: String in all:
+			if a.count(".") != 3 or a.begins_with("127.") or a.begins_with("169.254."):
+				continue
 			var second := int(a.get_slice(".", 1))
-			out.append(a + " (Tailscale)" if a.begins_with("100.") and second >= 64 and second < 128 else a)
+			if tailscale:
+				a += " (Tailscale)"
+			elif a.begins_with("100.") and second >= 64 and second < 128:
+				a += " (VPN, не Tailscale)"
+			out.append(a)
 	return out
 
 
@@ -423,7 +432,7 @@ func _show_seats() -> void:
 	var note := hint
 	if peers.is_empty():
 		rows.append(["Друг", "ещё не подключился", null])
-		note += "\nВаш адрес для друга:\n" + "\n".join(_my_addresses())
+		note += "\nВаш адрес для друга:\n" + "\n".join(addresses(IP.get_local_interfaces()))
 	else:
 		rows.append(["Друг", Specs.CARS[_picks[peers[0]]].title if _picks.has(peers[0]) else "", _agreed.get(peers[0], false)])
 		note += "\nЗадержка %d мс. Старт, когда готовы оба" % roundi(rtt * 1000.0)

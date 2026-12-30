@@ -38,5 +38,10 @@ func _initialize() -> void:
 		await wait(25.0)
 		check(me.travel - from > 800.0 and me.driver == Car.Driver.BOT and me.resets == 0, "автопилот проехал ещё %d м" % (me.travel - from))
 		check(main.cam.global_position.is_finite() and absf(main.cam.global_position.distance_to(me.global_position)) < 400.0, "камера рядом")
+	var shown: PackedStringArray = main.addresses([
+		{"addresses": ["127.0.0.1"]}, {"addresses": ["192.168.0.5"]},
+		{"addresses": ["100.88.1.2", "fd58:baa6:dead:0:0:0:0:1"]},
+		{"addresses": ["100.90.1.2", "fd7a:115c:a1e0:0:0:0:0:7"]}])
+	check(shown == PackedStringArray(["192.168.0.5", "100.88.1.2 (VPN, не Tailscale)", "100.90.1.2 (Tailscale)"]), "чужой VPN не подписан как Tailscale: %s" % shown)
 	print("ИТОГ: ", "всё в порядке" if fails == 0 else "ошибок: %d" % fails)
 	quit(fails)
