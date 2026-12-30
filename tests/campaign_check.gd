@@ -75,6 +75,7 @@ func _initialize() -> void:
 	main.clock = 39.99
 	await wait(0.1)
 	check(main.finished.has(1) and main._place(1) == 5 and main.cars.size() == 5, "последним был игрок: заезд окончен, пятое место")
+	check(main._results().map(func(r: Array) -> String: return r[0]) == ["1", "2", "3", "4", "5"], "игрок выбыл, у остальных места с первого по четвёртое")
 
 	C._masks[0][2] = 1
 	await go(3)

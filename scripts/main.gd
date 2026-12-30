@@ -920,7 +920,7 @@ func _place(id: int) -> int:
 		return _end_place
 	var place := 1
 	for other: int in cars:
-		if other == id:
+		if other == id or other == 1 and _end_place > 0:  # выбывший игрок позади всех, кто ещё едет
 			continue
 		if finished.has(other) and finished.has(id):
 			place += int(finished[other] < finished[id])
