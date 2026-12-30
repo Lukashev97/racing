@@ -17,6 +17,8 @@ func _initialize() -> void:
 	var rec := AudioEffectRecord.new()
 	AudioServer.add_bus_effect(0, rec)
 	main.bot_test = true
+	if not Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--car=")):
+		main.model = "w1"  # а не та, что сохранена в настройках
 	main.play_solo()
 	rec.set_recording_active(true)
 	var au: Node = main.me.audio

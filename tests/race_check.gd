@@ -18,6 +18,8 @@ func ticks(k: int) -> void:
 ## Две машины на ровной площадке: наша a и соперник b.
 func duel(ax: float, a_dir: float, av: float, az: float, bv: float, nitro: bool) -> Array:
 	main.rivals = 1
+	if not Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--car=")):
+		main.model = "w1"  # а не та, что сохранена в настройках
 	main.play_solo()
 	main.clock = 5.0
 	var a: Car = main.me

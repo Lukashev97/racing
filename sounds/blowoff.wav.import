@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://bvu5assgjwcum"
-path="res://.godot/imported/engine_low.wav-3e376ee1b8cc2097ed60701e48451ed5.sample"
+uid="uid://bcggh1j45uqtq"
+path="res://.godot/imported/blowoff.wav-268bae893f46d8e77e2e43f051bf240a.sample"
 
 [deps]
 
-source_file="res://sounds/engine_low.wav"
-dest_files=["res://.godot/imported/engine_low.wav-3e376ee1b8cc2097ed60701e48451ed5.sample"]
+source_file="res://sounds/blowoff.wav"
+dest_files=["res://.godot/imported/blowoff.wav-268bae893f46d8e77e2e43f051bf240a.sample"]
 
 [params]
 

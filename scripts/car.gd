@@ -1,6 +1,6 @@
 class_name Car extends RigidBody3D
 ## Аркадная машина: подвеска на лучах, а скорость и курс задаются напрямую.
-## Общие числа для ощущения от езды собраны здесь, характер каждой машины в cars/specs.gd.
+## Общие числа для ощущения от езды собраны здесь, характер каждой машины в scripts/specs.gd.
 
 signal bumped(other: Car, force: float, attacking: bool)  # other == null: стена
 
@@ -105,6 +105,8 @@ var _wheel_at: Array[Vector3] = []  # где колёса у модели; фи�
 var _wheel_r := 0.35
 var _smoke: Array[GPUParticles3D] = []
 var _flames: Array[MeshInstance3D] = []
+var _hull: CollisionShape3D
+var _hull_full := AABB()  # кузов вместе с колёсами
 var _comp := [0.0, 0.0, 0.0, 0.0]
 
 
@@ -130,6 +132,7 @@ func _ready() -> void:
 	cs.shape = box
 	cs.position.y = 0.1
 	add_child(cs)
+	_hull = cs
 	_build_visual()
 	audio = preload("res://scripts/car_audio.gd").new()
 	add_child(audio)
@@ -187,6 +190,7 @@ func _physics_process(dt: float) -> void:
 	scrape = move_toward(scrape, 0.0, dt * 7.0)
 	mercy -= dt
 	_update_ghost(dt)
+	_update_hull()
 	if wrecked and driver != Driver.REMOTE:
 		_wreck_t -= dt
 		if _wreck_t <= 0.0:
@@ -209,6 +213,17 @@ func _physics_process(dt: float) -> void:
 		_update_progress(dt)
 	_animate(dt)
 	v_pre = linear_velocity
+
+
+## На колёсах машину держит подвеска, и коробка кузова не достаёт до дороги. Когда машина
+## кувыркается, подвески нет: коробка становится во весь кузов, иначе он уходит в асфальт.
+func _update_hull() -> void:
+	var tumbling := wrecked or global_basis.y.y < 0.5
+	var size := Vector3(1.95, _hull_full.size.y, 4.4) if tumbling else Vector3(1.95, 0.7, 4.4)
+	var box: BoxShape3D = _hull.shape
+	if box.size != size:
+		box.size = size
+		_hull.position.y = _hull_full.get_center().y if tumbling else 0.1
 
 
 func _update_ghost(dt: float) -> void:
@@ -667,6 +682,9 @@ func _build_visual() -> void:
 				m = m.duplicate()
 				m.albedo_color = paint
 				shell.set_surface_override_material(s, m)
+	_hull_full = shell.get_aabb()
+	_hull_full.position.y = GROUND
+	_hull_full.end.y = GROUND + shell.get_aabb().end.y
 	var tail := shell.get_aabb().end.z
 	for s: float in [-1.0, 1.0]:
 		var fl := MeshInstance3D.new()

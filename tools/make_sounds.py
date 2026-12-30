@@ -43,11 +43,23 @@ def fade(x, n):
     for i in range(n): x[-1 - i] *= i / n
     return x
 
-def engine(rpm, cylinders=8):
+# Голоса моторов. cylinders: цилиндры, bank: разница двух рядов V8 (бульканье крестообразного вала),
+# size: размер выхлопа (больше = басовитее), rough: неровность, air: шипение, drive: хрип,
+# bright: сколько верхов, whine: свист турбин и компрессора [обороты относительно вала, громкость].
+ENGINES = {
+    "w1": {},
+    "one1": dict(bank=.42, size=1.35, air=.16, drive=1.7, bright=5200, whine=[(23.7, .05)]),
+    "p1": dict(size=.86, rough=.16, air=.42, drive=2.6, bright=9000, whine=[(31.3, .09), (33.9, .05)]),
+    "revuelto": dict(cylinders=12, size=.72, rough=.12, air=.14, drive=1.0, bright=11000),
+    "p72": dict(bank=.55, size=1.12, rough=.3, air=.18, drive=1.4, bright=6000, whine=[(10.6, .2), (21.2, .13), (31.8, .06)]),
+}
+LAYERS = (("low", 2500), ("mid", 5000), ("high", 8000))
+
+def engine(rpm, cylinders=8, bank=0, size=1, rough=.28, air=.22, drive=1.2, bright=6500, whine=()):
     """Цепочка вспышек в цилиндрах через резонансы выхлопа. Небольшая разница
     между цилиндрами даёт рычание, без неё получается электронный писк."""
     cycles = round(N / R * rpm / 120)  # четырёхтактный цикл: два оборота
-    level = [1 + .28 * rng.gauss(0, 1) for _ in range(cylinders)]
+    level = [(1 + rough * rng.gauss(0, 1)) * (1 + bank * (1, -1, 1, 1, -1, 1, -1, -1)[k % 8]) for k in range(cylinders)]
     shift = [.035 * rng.gauss(0, 1) for _ in range(cylinders)]
     spikes = [0.0] * N
     for c in range(cycles):
@@ -58,9 +70,13 @@ def engine(rpm, cylinders=8):
     x = unit(convolve(spikes, [exp(-i / R / .0016) - .55 * exp(-i / R / .006) for i in range(N)]))
     env = convolve([abs(v) for v in spikes], [exp(-i / R / .002) for i in range(N)])
     mean = sum(env) / N
-    x = [a + .22 * h * e / mean for a, h, e in zip(x, band(2600, 1.1), env)]
-    x = shape(x, lambda f: (1 - low(f, 45)) * low(f, 6500) * (.35 + 1.5 * bump(f, 130, .8) + 1.3 * bump(f, 420, .6) + bump(f, 1150, .5) + .5 * bump(f, 2700, .6)))
-    return [tanh(1.2 * v) for v in unit(x)]
+    x = [a + air * h * e / mean for a, h, e in zip(x, band(2600, 1.1), env)]
+    x = shape(x, lambda f: (1 - low(f, 45)) * low(f, bright) * (.35 + 1.5 * bump(f, 130 / size, .8) + 1.3 * bump(f, 420 / size, .6) + bump(f, 1150 / size, .5) + .5 * bump(f, 2700 / size, .6)))
+    x = unit([tanh(drive * v) for v in unit(x)]) if whine else [tanh(drive * v) for v in unit(x)]
+    for order, a in whine:
+        turns = round(order * rpm / 60 * N / R); p = rng.uniform(0, 6)
+        x = [v + a * 1.4 * sin(2 * pi * turns * i / N + p + .6 * sin(2 * pi * 9 * i / N)) for i, v in enumerate(x)]
+    return x
 
 def screech():
     """Визг шин: несколько дрожащих тонов и шорох."""
@@ -111,7 +127,7 @@ def beep(freq, sec):
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    for name, rpm in (("engine_low", 2500), ("engine_mid", 5000), ("engine_high", 8000)): save(name, engine(rpm), .7)
+    for name, rpm in LAYERS: save(f"engine_{name}_w1", engine(rpm), .7)
     save("screech", screech(), .7)
     save("nitro_start", nitro_start())
     save("nitro_loop", [tanh(v) for v in mix((.9, band(170, 1.0)), (.5, band(1300, 1.1)))], .7)
@@ -121,3 +137,6 @@ if __name__ == "__main__":
     save("crash", crash(), .9)
     save("land", short(110, 1.0, .5, .07)); save("pop", short(320, 1.2, .16, .018, 1.2))
     save("beep", beep(520, .18), .5); save("go", beep(1040, .5), .5)
+    save("blowoff", fade([v * min(1, i / 500) * exp(-i / R / .09) * (1 + .5 * sin(2 * pi * (34 - 30 * i / R) * i / R)) for i, v in enumerate(band(3100, .7)[:int(R * .45)])], 800), .7)
+    for car, voice in ENGINES.items():  # после общих звуков, чтобы те не менялись
+        for name, rpm in LAYERS if voice else (): save(f"engine_{name}_{car}", engine(rpm, **voice), .7)

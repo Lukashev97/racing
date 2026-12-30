@@ -32,11 +32,12 @@
 
 Каньон строит `scripts/canyon.gd` из формы трассы при запуске, картинок для него нет. Настройка «Графика» в меню: «быстро» для слабых видеокарт.
 
-Звуки создаёт `tools/make_sounds.py`, громкость и передачи настраиваются в начале `scripts/car_audio.gd`.
+Звуки создаёт `tools/make_sounds.py`, там же голос мотора каждой машины (`ENGINES`), громкость и передачи настраиваются в начале `scripts/car_audio.gd`.
 
 ## Проверки
 - `Godot --headless --path . --fixed-fps 120 -s tests/drive_check.gd`: езда, занос, прыжок, стены
 - `Godot --headless --path . --fixed-fps 120 -s tests/race_check.gd`: соперники и нокдауны (в конце можно добавить `-- --me=1.06`: сила игрока)
+- `tests/cars_check.gd` и `tests/wreck_check.gd` так же: машины равны по кругу, сбитые не уходят под дорогу
 - `Godot --path . -s tests/fps.gd`: частота кадров
 - `python3 tests/sound_check.py` и `Godot --headless --path . -s tests/audio_check.gd`: звуки и громкость гонки
 - `python3 tests/update_check.py`: обновление и откат

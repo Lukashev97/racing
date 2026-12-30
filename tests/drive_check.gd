@@ -55,6 +55,8 @@ func _initialize() -> void:
 
 	main.bot_test = true
 	main.rivals = 0
+	if not Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--car=")):
+		main.model = "w1"  # а не та, что сохранена в настройках
 	main.play_solo()
 	var c: Car = main.me
 	await ticks(400)

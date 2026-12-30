@@ -49,6 +49,8 @@ var _online := false
 var model := "w1"  # машина этого игрока
 var _picks := {}  # id игрока -> машина, знает хост
 var _menu_x := 0.0
+var _engine := AudioStreamPlayer.new()  # мотор в меню
+var _rev_tween: Tween
 var _garage := []  # модели держим загруженными, иначе старт гонки подвисает
 var _parade := Node3D.new()  # машины на экране меню
 
@@ -158,7 +160,25 @@ func _aim_menu(k: float) -> void:
 		c.transform = c.transform.interpolate_with(_stand(n), k)
 
 
+## Выбранная машина коротко газует прямо в меню.
+func _rev() -> void:
+	if _rev_tween:
+		_rev_tween.kill()
+	_engine.stream = load("res://sounds/engine_mid_%s.wav" % model)
+	_engine.stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	_engine.stream.loop_end = roundi(_engine.stream.get_length() * _engine.stream.mix_rate)
+	_engine.volume_db = -11.0 + Specs.CARS[model].loud
+	_engine.pitch_scale = 0.35
+	_engine.play()
+	_rev_tween = create_tween()
+	_rev_tween.tween_property(_engine, "pitch_scale", 1.45, 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	_rev_tween.tween_property(_engine, "pitch_scale", 0.4, 0.9)
+	_rev_tween.parallel().tween_property(_engine, "volume_db", -45.0, 0.9).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	_rev_tween.tween_callback(_engine.stop)
+
+
 func _setup_garage() -> void:
+	add_child(_engine)
 	var file := ConfigFile.new()
 	file.load(SETTINGS)
 	var saved := str(file.get_value("car", "model", model))
@@ -167,6 +187,7 @@ func _setup_garage() -> void:
 	hud.car_step.connect(func(step: int) -> void:
 		model = Specs.ORDER[posmod(Specs.ORDER.find(model) + step, Specs.ORDER.size())]
 		hud.show_car(model)
+		_rev()
 		file.load(SETTINGS)
 		file.set_value("car", "model", model)
 		file.save(SETTINGS))

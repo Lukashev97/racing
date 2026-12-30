@@ -5,6 +5,7 @@ extends Node3D
 const GEARS: Array[float] = [15.0, 27.0, 41.0, 56.0, 71.0, 87.0, 118.0]  # скорость (м/с) у отсечки
 const IDLE := 1100.0
 const REDLINE := 8800.0
+# Три записи мотора каждой машины, sounds/engine_low_w1.wav и так далее, и обороты, на которых они сделаны
 const LAYERS := {"engine_low": 2500.0, "engine_mid": 5000.0, "engine_high": 8000.0}
 
 # Громкость, дБ: для настройки баланса
@@ -34,10 +35,10 @@ var _next := 0
 
 func _ready() -> void:
 	car = get_parent()
-	# У каждой машины чуть свой голос.
-	_tone = 0.92 if car.own else 0.8 + 0.07 * (hash(car.title) % 5)
+	# Две одинаковые машины рядом не должны сливаться в один звук.
+	_tone = 0.92 if car.own else 0.89 + 0.02 * (hash(car.title) % 5)
 	for n: String in LAYERS.keys() + ["screech", "nitro_loop", "scrape"] + (["wind"] if car.own else []):
-		var s: AudioStreamWAV = load("res://sounds/%s.wav" % n)
+		var s: AudioStreamWAV = load("res://sounds/%s.wav" % (n + "_" + car.model if n in LAYERS else n))
 		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		s.loop_end = roundi(s.get_length() * s.mix_rate)
 		_loops[n] = _player()
@@ -141,6 +142,8 @@ func _update_engine(v: float, dt: float) -> void:
 	_load = move_toward(_load, pedal, dt * 7.0)
 	if before > 0.6 and _load <= 0.6 and pedal < 0.2 and rpm > 5200.0:
 		_pops = randi_range(1, 3)  # хлопки при сбросе газа
+		if car.spec.turbo:
+			shot("blowoff", ENGINE + 1.0, randf_range(0.9, 1.1))
 	_pop_t -= dt
 	if _pops > 0 and _pop_t <= 0.0:
 		_pops -= 1
@@ -161,4 +164,4 @@ func _update_engine(v: float, dt: float) -> void:
 			w = clampf((x - log(LAYERS[names[k - 1]])) / (here - log(LAYERS[names[k - 1]])), 0, 1)
 		elif k < names.size() - 1 and x > here:
 			w = clampf((log(LAYERS[names[k + 1]]) - x) / (log(LAYERS[names[k + 1]]) - here), 0, 1)
-		_set_loop(names[k], ENGINE, amount * sqrt(w), maxf(0.05, rpm / LAYERS[names[k]] * _tone))
+		_set_loop(names[k], ENGINE + car.spec.loud, amount * sqrt(w), maxf(0.05, rpm / LAYERS[names[k]] * _tone))
