@@ -30,6 +30,8 @@ var rtt := 0.05
 var hint := ""
 var blur: ShaderMaterial
 var rivals := BOTS.size()
+var _beep: AudioStreamPlayer
+var _count := 0
 var knocks := 0  # всего нокдаунов за гонку
 var news := ""
 var news_t := 0.0
@@ -67,6 +69,7 @@ func _ready() -> void:
 	hud.race.hide()
 	get_window().size_changed.connect(_fit_render)
 	_load_screen_mode()
+	_setup_audio()
 	multiplayer.peer_connected.connect(_peer_joined)
 	multiplayer.peer_disconnected.connect(_peer_left)
 	multiplayer.connected_to_server.connect(func() -> void: hud.status.text = "Подключено, ждём старт")
@@ -124,6 +127,26 @@ func set_fullscreen(on: bool, save := true) -> void:
 		file.load(SETTINGS)
 		file.set_value("screen", "fullscreen", on)
 		file.save(SETTINGS)
+
+
+func _setup_audio() -> void:
+	AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
+	_beep = AudioStreamPlayer.new()
+	_beep.volume_db = -8.0
+	add_child(_beep)
+	var file := ConfigFile.new()
+	file.load(SETTINGS)
+	var volume := clampf(float(file.get_value("audio", "volume", 0.8)), 0.0, 1.0)
+	AudioServer.set_bus_volume_linear(0, volume)
+	hud.volume.value = volume
+	hud.volume.value_changed.connect(func(v: float) -> void:
+		AudioServer.set_bus_volume_linear(0, v)
+		AudioServer.set_bus_mute(0, false)
+		file.load(SETTINGS)
+		file.set_value("audio", "volume", v)
+		file.save(SETTINGS)
+		_beep.stream = load("res://sounds/beep.wav")
+		_beep.play())
 
 
 func _fit_render() -> void:
@@ -261,6 +284,7 @@ func start_race(ids: Array) -> void:
 			car.color = PLAYER_COLORS[0 if ids[k] == 1 else 1]
 		car.bumped.connect(_bumped.bind(ids[k]))
 		if ids[k] == my_id:
+			car.own = true
 			car.driver = Car.Driver.BOT if bot_test else Car.Driver.PLAYER
 			me = car
 		var i := posmod(-3 - k * 2, track.n)
@@ -270,6 +294,7 @@ func start_race(ids: Array) -> void:
 		add_child(car)
 		cars[ids[k]] = car
 	clock = -COUNTDOWN
+	_count = 4
 	if _online and not multiplayer.is_server():
 		clock += rtt / 2.0
 	cam.car = me
@@ -351,6 +376,7 @@ func _physics_process(dt: float) -> void:
 	if me == null:
 		return
 	clock += dt
+	_countdown_sound()
 	for c: Car in cars.values():
 		c.locked = clock < 0.0
 	_tick += 1
@@ -411,6 +437,14 @@ func pong(sent: int) -> void:
 	rtt = lerpf(rtt, clampf((Time.get_ticks_msec() - sent) / 1000.0, 0.0, 0.6), 0.3)
 
 
+func _countdown_sound() -> void:
+	var left := clampi(ceili(-clock), 0, 3) if clock < 1.0 else _count
+	if left < _count:
+		_count = left
+		_beep.stream = load("res://sounds/%s.wav" % ("beep" if left > 0 else "go"))
+		_beep.play()
+
+
 func _place(id: int) -> int:
 	var place := 1
 	for other: int in cars:
@@ -468,6 +502,8 @@ func _board() -> String:
 func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("fullscreen"):
 		set_fullscreen(not _is_full())
+	elif e.is_action_pressed("mute"):
+		AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0))
 	elif e.is_action_pressed("menu"):
 		if me:
 			to_menu()
@@ -488,6 +524,7 @@ func _bind_keys() -> void:
 	_action("reset", [KEY_R], [JOY_BUTTON_Y])
 	_action("restart", [KEY_ENTER], [JOY_BUTTON_START])
 	_action("fullscreen", [KEY_F11, KEY_F], [])
+	_action("mute", [KEY_M], [])
 	_action("menu", [KEY_ESCAPE], [JOY_BUTTON_BACK])
 
 

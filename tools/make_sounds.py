@@ -1,0 +1,123 @@
+"""Создаёт все звуки игры в sounds/: python3 tools/make_sounds.py (библиотеки не нужны).
+Петли считаются по кругу (через FFT), поэтому шва между концом и началом нет."""
+import cmath, os, random, wave
+from array import array
+from math import exp, log2, pi, sin, tanh
+R, N = 44100, 65536  # все петли длиной 65536 отсчётов, около 1,5 с
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sounds")
+rng = random.Random(5)
+TW = {}
+
+def fft(x):
+    n = len(x)
+    if n == 1: return x
+    if n not in TW: TW[n] = [cmath.exp(-2j * pi * k / n) for k in range(n // 2)]
+    a, b = fft(x[::2]), [w * v for w, v in zip(TW[n], fft(x[1::2]))]
+    return [p + q for p, q in zip(a, b)] + [p - q for p, q in zip(a, b)]
+
+def ifft(X): return [v.real / len(X) for v in fft([v.conjugate() for v in X])]
+
+def shape(x, curve):
+    """Фильтр по кругу: curve(частота) -> усиление."""
+    X = fft(x); n = len(x); g = [curve(k * R / n) for k in range(n // 2 + 1)]
+    return ifft([v * g[min(k, n - k)] for k, v in enumerate(X)])
+
+def convolve(x, y): return ifft([a * b for a, b in zip(fft(x), fft(y))])
+def bump(f, centre, width): return exp(-(log2(max(f, 1) / centre) / width) ** 2)  # width в октавах
+def low(f, cut, order=2): return (1 + (f / cut) ** (2 * order)) ** -.5
+def noise(n=N): return [rng.gauss(0, 1) for _ in range(n)]
+def band(centre, width): return unit(shape(noise(), lambda f: bump(f, centre, width)))
+def mix(*parts): return [sum(v) for v in zip(*([a * s for s in x] for a, x in parts))]
+
+def unit(x):
+    m = sum(x) / len(x); d = (sum((v - m) ** 2 for v in x) / len(x)) ** .5
+    return [(v - m) / d for v in x]
+
+def save(name, x, peak=.8):
+    k = peak / max(map(abs, x))
+    with wave.open(os.path.join(OUT, name + ".wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(R)
+        w.writeframes(array("h", [int(v * k * 32767) for v in x]).tobytes())
+
+def fade(x, n):
+    for i in range(n): x[-1 - i] *= i / n
+    return x
+
+def engine(rpm, cylinders=8):
+    """Цепочка вспышек в цилиндрах через резонансы выхлопа. Небольшая разница
+    между цилиндрами даёт рычание, без неё получается электронный писк."""
+    cycles = round(N / R * rpm / 120)  # четырёхтактный цикл: два оборота
+    level = [1 + .28 * rng.gauss(0, 1) for _ in range(cylinders)]
+    shift = [.035 * rng.gauss(0, 1) for _ in range(cylinders)]
+    spikes = [0.0] * N
+    for c in range(cycles):
+        for k in range(cylinders):
+            t = (c + (k + shift[k]) / cylinders) / cycles * N % N
+            i = int(t); a = level[k] * (1 + .07 * rng.gauss(0, 1))
+            spikes[i] += a * (1 - t + i); spikes[(i + 1) % N] += a * (t - i)
+    x = unit(convolve(spikes, [exp(-i / R / .0016) - .55 * exp(-i / R / .006) for i in range(N)]))
+    env = convolve([abs(v) for v in spikes], [exp(-i / R / .002) for i in range(N)])
+    mean = sum(env) / N
+    x = [a + .22 * h * e / mean for a, h, e in zip(x, band(2600, 1.1), env)]
+    x = shape(x, lambda f: (1 - low(f, 45)) * low(f, 6500) * (.35 + 1.5 * bump(f, 130, .8) + 1.3 * bump(f, 420, .6) + bump(f, 1150, .5) + .5 * bump(f, 2700, .6)))
+    return [tanh(1.2 * v) for v in unit(x)]
+
+def screech():
+    """Визг шин: несколько дрожащих тонов и шорох."""
+    x = [0.0] * N
+    for f0, a in ((760, 1.0), (1130, .75), (1540, .5), (2280, .25)):
+        amp = unit(shape(noise(), lambda f: low(f, 38, 3)))
+        base = round(f0 * N / R); wob = [(d, k, rng.uniform(0, 6)) for d, k in ((.55, 7), (.14, 17), (.05, 31))]
+        for i in range(N):
+            u = 2 * pi * i / N
+            x[i] += a * sin(base * u + sum(d * sin(k * u + p) for d, k, p in wob)) * (.35 + abs(amp[i]))
+    return mix((1, unit(x)), (.7, band(900, 1.0)))
+
+def hit(size, sec=.7):
+    """Удар: глухой толчок, скрежет и звон металла."""
+    n = int(R * sec); crunch = band(700, 1.4)
+    ring = [(rng.uniform(.3, 1), rng.uniform(380, 4200), rng.uniform(0, 6), rng.uniform(.03, .12) * size) for _ in range(14)]
+    x = []
+    for i in range(n):
+        t = i / R
+        v = 1.5 * sin(2 * pi * (62 * t + 1.8 * (1 - exp(-t / .03)))) * exp(-t / (.07 * size)) + .55 * crunch[i] * exp(-t / (.06 * size))
+        v += .13 * sum(a * sin(2 * pi * f * t + p) * exp(-t / d) for a, f, p, d in ring)
+        x.append(tanh(1.6 * v * min(1, i / 40)))
+    return fade(x, 800)
+
+def crash(sec=2.2):
+    x = [0.0] * int(R * sec)
+    for at, size, v in ((0, 2.2, 1.0), (.16, 1.4, .6), (.42, 1.6, .7), (.8, 1.2, .45), (1.2, 1.0, .3)):
+        for i, h in enumerate(hit(size, .9), int(at * R)): x[i] += h * v
+    for _ in range(70):  # осколки стекла
+        at, a, f = int((.03 + rng.expovariate(1 / .35)) * R), rng.uniform(.03, .1), rng.uniform(3200, 8500)
+        for i in range(int(.07 * R)):
+            if at + i < len(x): x[at + i] += a * sin(2 * pi * f * i / R) * exp(-i / R / .015)
+    return fade(x, 3000)
+
+def nitro_start(sec=.9):
+    a, b = band(350, .9), band(1900, .9); x = []
+    for i in range(int(R * sec)):
+        t = i / R; m = min(1, t / .35)
+        x.append((a[i] * (1 - .5 * m) + b[i] * m) * min(1, t / .03) * exp(-max(t - .25, 0) / .2) + 1.6 * sin(2 * pi * 55 * t) * exp(-t / .12))
+    return fade(x, 1500)
+
+def short(centre, width, sec, decay, thump=0, freq=95):
+    b = band(centre, width)
+    return fade([b[i] * exp(-i / R / decay) * min(1, i / 30) + thump * sin(2 * pi * freq * i / R) * exp(-i / R / .03) for i in range(int(R * sec))], 300)
+
+def beep(freq, sec):
+    return [(sin(2 * pi * freq * i / R) + .3 * sin(4 * pi * freq * i / R)) * min(1, i / R / .005, (sec - i / R) / .05) for i in range(int(R * sec))]
+
+if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
+    for name, rpm in (("engine_low", 2500), ("engine_mid", 5000), ("engine_high", 8000)): save(name, engine(rpm), .7)
+    save("screech", screech(), .7)
+    save("nitro_start", nitro_start())
+    save("nitro_loop", [tanh(v) for v in mix((.9, band(170, 1.0)), (.5, band(1300, 1.1)))], .7)
+    save("wind", band(420, 1.5), .7)
+    save("scrape", [tanh(1.5 * v) for v in mix((1, band(1700, .9)), (.4, band(3900, .4)))], .6)
+    for k, size in enumerate((.8, 1.0, 1.25)): save(f"hit_{k}", hit(size))
+    save("crash", crash(), .9)
+    save("land", short(110, 1.0, .5, .07)); save("pop", short(320, 1.2, .16, .018, 1.2))
+    save("beep", beep(520, .18), .5); save("go", beep(1040, .5), .5)

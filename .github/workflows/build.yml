@@ -36,9 +36,10 @@ jobs:
           timeout 300 "$GODOT" --headless --path . --fixed-fps 120 -s tests/drive_check.gd > drive.txt 2>&1 & a=$!
           timeout 300 "$GODOT" --headless --path . --fixed-fps 120 -s tests/race_check.gd > race.txt 2>&1 & b=$!
           python3 tests/update_check.py > update.txt 2>&1 & c=$!
+          python3 tests/sound_check.py > sound.txt 2>&1 & d=$!
           code=0
-          for p in $a $b $c; do wait $p || code=1; done
-          cat drive.txt race.txt update.txt
+          for p in $a $b $c $d; do wait $p || code=1; done
+          cat drive.txt race.txt update.txt sound.txt
           exit $code
 
   release:

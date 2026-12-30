@@ -29,10 +29,13 @@
 - `scripts/track.gd`: трасса по точкам `POINTS`
 - `scripts/main.gd`: гонка, соперники (`BOTS`: сила, полоса, агрессия), сила нокдауна (`KNOCK`) и сеть, `scripts/hud.gd`: меню и интерфейс
 
+Звуки создаёт `tools/make_sounds.py`, громкость и передачи настраиваются в начале `scripts/car_audio.gd`.
+
 ## Проверки
 - `Godot --headless --path . --fixed-fps 120 -s tests/drive_check.gd`: езда, занос, прыжок, стены
 - `Godot --headless --path . --fixed-fps 120 -s tests/race_check.gd`: соперники и нокдауны (в конце можно добавить `-- --me=1.06`: сила игрока)
 - `Godot --path . -s tests/fps.gd`: частота кадров
+- `python3 tests/sound_check.py` и `Godot --headless --path . -s tests/audio_check.gd`: звуки и громкость гонки
 - `python3 tests/update_check.py`: обновление и откат
 - `python3 tests/net_check.py versions`: разные версии не соединяются
 - `python3 tests/net_check.py 60`: две копии игры с задержкой 60 мс

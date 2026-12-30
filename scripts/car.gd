@@ -57,6 +57,10 @@ var idx := 0
 var travel := 0.0  # путь по трассе от линии старта, метры
 var resets := 0
 var title := ""
+var own := false  # машина, за которой следит камера этого игрока
+var pedal := 0.0  # газ для звука мотора: на старте можно газовать на месте
+var scrape := 0.0  # скрежет о стену или другую машину
+var audio: Node
 var rivals := {}  # все машины гонки, id -> Car
 var skill := 1.0  # сила соперника
 var pace := 1.0  # skill с поправкой на отрыв от игрока
@@ -121,6 +125,8 @@ func _ready() -> void:
 	cs.position.y = 0.1
 	add_child(cs)
 	_build_visual()
+	audio = preload("res://scripts/car_audio.gd").new()
+	add_child(audio)
 
 
 func place(xf: Transform3D, i: int, speed := 0.0) -> void:
@@ -144,6 +150,7 @@ func lateral() -> float:
 ## Машину сбили: кувыркаемся без управления, потом возвращаемся на трассу.
 ## У чужой машины только включаем «призрак», её полёт придёт по сети.
 func wreck(push: Vector3) -> void:
+	audio.crash()
 	_ghost_t = maxf(_ghost_t, 0.6)
 	mercy = 14.0
 	if driver == Driver.REMOTE:
@@ -171,6 +178,7 @@ func speed() -> float:
 
 func _physics_process(dt: float) -> void:
 	_bump_cd -= dt
+	scrape = move_toward(scrape, 0.0, dt * 7.0)
 	mercy -= dt
 	_update_ghost(dt)
 	if wrecked and driver != Driver.REMOTE:
@@ -182,6 +190,8 @@ func _physics_process(dt: float) -> void:
 		_read_player(dt)
 	elif driver == Driver.BOT:
 		_think(dt)
+	if driver != Driver.REMOTE:
+		pedal = throttle
 	if locked:
 		throttle = 0.0
 		brake = 0.0
@@ -428,6 +438,8 @@ func _read_contacts(state: PhysicsDirectBodyState3D) -> void:
 		var at := state.get_contact_local_position(k)
 		_sparks.global_position = at
 		_sparks.emitting = v_pre.length() > 12.0
+		if _sparks.emitting:
+			scrape = 1.0
 		if other:
 			if n.dot(other.global_position - global_position) < 0.0:
 				n = -n
@@ -564,7 +576,7 @@ func _fly(state: PhysicsDirectBodyState3D, dt: float) -> void:
 # --- Сеть -----------------------------------------------------------------
 
 func net_state() -> Array:
-	var flags := int(drifting) | int(nitro_on) << 1 | int(grounded) << 2 | int(wrecked) << 3 | int(ghost) << 4 | int(ramming()) << 5
+	var flags := int(drifting) | int(nitro_on) << 1 | int(grounded) << 2 | int(wrecked) << 3 | int(ghost) << 4 | int(ramming()) << 5 | int(pedal > 0.2) << 6
 	return [global_position, global_basis.get_rotation_quaternion(), linear_velocity, angular_velocity, steer, travel, flags]
 
 
@@ -580,6 +592,7 @@ func apply_net(p: Vector3, q: Quaternion, v: Vector3, w: Vector3, st: float, tr:
 	_snap = _snap or (wrecked and not flags & 8)  # вернулась на трассу: переносим сразу
 	wrecked = flags & 8
 	_ram_seen = flags & 32
+	pedal = 1.0 if flags & 64 else 0.0
 	if flags & 16:
 		_ghost_t = maxf(_ghost_t, 0.15)
 

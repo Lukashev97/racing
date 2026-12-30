@@ -12,6 +12,7 @@ var menu: Control
 var race: Control
 var status: Label
 var address: LineEdit
+var volume: HSlider
 var _mode: Button
 var _speed: Label
 var _board: Label
@@ -102,13 +103,26 @@ func _build_menu() -> void:
 	box.add_child(address)
 	_button(box, "Подключиться", func() -> void: join.emit(address.text))
 	_mode = _button(box, "", func() -> void: fullscreen.emit())
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	var name_label := Label.new()
+	name_label.text = "Громкость"
+	name_label.add_theme_font_size_override("font_size", 19)
+	row.add_child(name_label)
+	volume = HSlider.new()
+	volume.max_value = 1.0
+	volume.step = 0.05
+	volume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	volume.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_theme_constant_override("separation", 16)
+	row.add_child(volume)
 	_button(box, "Выйти из игры", func() -> void: get_tree().quit())
 	box.add_child(preload("res://scripts/updater.gd").new())
 	status = _label(box, 20, Control.PRESET_TOP_LEFT, Vector2.ZERO)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var keys := _label(box, 18, Control.PRESET_TOP_LEFT, Vector2.ZERO)
 	keys.add_theme_color_override("font_color", Color(0.85, 0.87, 0.9))
-	keys.text = "WASD или стрелки: езда\nПробел в повороте: занос    Shift: нитро\nR: вернуться на трассу    Enter: рестарт    Esc: меню    F: полный экран или окно\n\nГеймпад: RT газ, LT тормоз, X занос, A нитро, Y возврат"
+	keys.text = "WASD или стрелки: езда\nПробел в повороте: занос    Shift: нитро\nR: вернуться на трассу    Enter: рестарт    Esc: меню    F: экран    M: звук\n\nГеймпад: RT газ, LT тормоз, X занос, A нитро, Y возврат"
 	first.grab_focus()
 
 
