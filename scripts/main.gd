@@ -526,6 +526,10 @@ func _place(id: int) -> int:
 
 
 func _process(dt: float) -> void:
+	# Обход ошибки Godot 4.8: звуковой поток может читать громкости, которые главный уже освободил,
+	# и игра падает. Раз в кадр дожидаемся конца микширования, тогда освобождать безопасно.
+	AudioServer.lock()
+	AudioServer.unlock()
 	if me == null:
 		return
 	var my_id := multiplayer.get_unique_id()
