@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://d4f8aymp2y2qw"
-path="res://.godot/imported/goblin.glb-41c306725db9da8180928da201e5a675.scn"
+uid="uid://bhd2xevph0hv3"
+path="res://.godot/imported/revuelto.glb-79f315542650eff784bc9224ff3bc06c.scn"
 
 [deps]
 
-source_file="res://cars/goblin.glb"
-dest_files=["res://.godot/imported/goblin.glb-41c306725db9da8180928da201e5a675.scn"]
+source_file="res://cars/revuelto.glb"
+dest_files=["res://.godot/imported/revuelto.glb-79f315542650eff784bc9224ff3bc06c.scn"]
 
 [params]
 

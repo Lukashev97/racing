@@ -6,6 +6,7 @@ signal host
 signal join(address: String)
 signal fullscreen
 signal graphics
+signal car_step(step: int)
 
 const YELLOW := Color(1.0, 0.85, 0.1)
 
@@ -24,6 +25,10 @@ var _big: Label
 var _hint: Label
 var _gauges: Control
 var _drift_left := 0.0
+var _car_title: Label
+var _car_note: Label
+var _car_author: Label
+var _car_bars := {}
 
 
 func _ready() -> void:
@@ -116,8 +121,83 @@ func _build_menu() -> void:
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var keys := _label(box, 18, Control.PRESET_TOP_LEFT, Vector2.ZERO)
 	keys.add_theme_color_override("font_color", Color(0.85, 0.87, 0.9))
-	keys.text = "WASD или стрелки: езда\nПробел в повороте: занос    Shift: нитро\nR: вернуться на трассу    Enter: рестарт    Esc: меню    F: экран    M: звук\n\nГеймпад: RT газ, LT тормоз, X занос, A нитро, Y возврат\n\nМодели машин, Sketchfab, CC BY 4.0:\nollitei, Ricy, jkazulyblanco, ROH3D, ALIEEEN"
+	keys.text = "Влево и вправо: выбрать машину\nWASD или стрелки: езда\nПробел в повороте: занос    Shift: нитро\nR: вернуться на трассу    Enter: рестарт    Esc: меню    F: экран    M: звук\n\nГеймпад: RT газ, LT тормоз, X занос, A нитро, Y возврат"
 	first.grab_focus()
+	_build_garage()
+
+
+## Карточка выбранной машины справа внизу.
+func _build_garage() -> void:
+	var card := PanelContainer.new()
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.02, 0.03, 0.06, 0.72)
+	back.set_corner_radius_all(14)
+	back.set_content_margin_all(18)
+	card.add_theme_stylebox_override("panel", back)
+	menu.add_child(card)
+	card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	card.offset_right = -40.0
+	card.offset_bottom = -36.0
+	card.custom_minimum_size.x = 760
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	card.add_child(box)
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	# Машины в ряду стоят номером справа налево.
+	_arrow(row, "◀", 1)
+	_car_title = _label(row, 36, Control.PRESET_TOP_LEFT, Vector2.ZERO)
+	_car_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_arrow(row, "▶", -1)
+	_car_note = _label(box, 20, Control.PRESET_TOP_LEFT, Vector2.ZERO)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 10)
+	box.add_child(grid)
+	for title: String in ["Скорость", "Разгон", "Управление", "Занос", "Тормоза", "Масса"]:
+		var l := Label.new()
+		l.text = title
+		l.add_theme_font_size_override("font_size", 19)
+		grid.add_child(l)
+		var bar := ProgressBar.new()
+		bar.show_percentage = false
+		bar.max_value = 1.0
+		bar.step = 0.01
+		bar.custom_minimum_size = Vector2(0, 12)
+		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = YELLOW
+		fill.set_corner_radius_all(6)
+		var rest := fill.duplicate()
+		rest.bg_color = Color(1, 1, 1, 0.14)
+		bar.add_theme_stylebox_override("fill", fill)
+		bar.add_theme_stylebox_override("background", rest)
+		grid.add_child(bar)
+		_car_bars[title] = bar
+	_car_author = _label(box, 15, Control.PRESET_TOP_LEFT, Vector2.ZERO)
+	_car_author.add_theme_color_override("font_color", Color(0.75, 0.77, 0.8))
+
+
+func _arrow(row: Control, text: String, step: int) -> void:
+	var b := _button(row, text, func() -> void: car_step.emit(step))
+	b.custom_minimum_size.x = 64
+	b.focus_mode = Control.FOCUS_NONE  # с клавиатуры и геймпада машину меняют влево и вправо
+
+
+func show_car(model: String) -> void:
+	var s: Dictionary = Specs.CARS[model]
+	_car_title.text = s.title
+	_car_note.text = s.note
+	_car_author.text = "Модель: %s, Sketchfab, CC BY 4.0, изменена" % s.author
+	var values := {"Скорость": [s.top, 0.95, 1.06], "Разгон": [s.accel, 0.75, 1.2], "Управление": [s.grip, 0.8, 1.22],
+		"Занос": [s.drift * s.angle * s.charge, 0.4, 2.5], "Тормоза": [s.brake, 0.75, 1.28], "Масса": [s.mass, 0.8, 1.18]}
+	for title: String in values:
+		var v: Array = values[title]
+		_car_bars[title].value = clampf((v[0] - v[1]) / (v[2] - v[1]), 0.08, 1.0)
 
 
 func _button(box: Control, text: String, action: Callable) -> Button:

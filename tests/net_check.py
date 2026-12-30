@@ -9,11 +9,12 @@ if "versions" in sys.argv:  # разные версии игры не должн
     outs = [p.communicate(timeout=40)[0] for p in ps]
     for o in outs: print("  ", *[l for l in o.splitlines() if l.startswith("VERSIONS")])
     ok = all("разные" in o for o in outs); print("разные версии:", "в порядке" if ok else "ОШИБКА"); sys.exit(not ok)
-def run(arg):
+def run(arg, car):
     log = tempfile.TemporaryFile("w+")  # не канал: он переполняется, и игра замирает
-    return log, subprocess.Popen([G, "--headless", "--path", root, "-s", "tests/net_probe.gd", "--", arg, "--bot", f"--lag={lag}"],
+    return log, subprocess.Popen([G, "--headless", "--path", root, "-s", "tests/net_probe.gd", "--", arg, f"--car={car}", "--bot", f"--lag={lag}"],
                             stdout=log, stderr=subprocess.STDOUT, text=True)
-host = run("--host"); time.sleep(1.5); client = run("--join=127.0.0.1")
+cars = sys.argv[2:4] or ["one1", "p72"]  # машины хоста и друга
+host = run("--host", cars[0]); time.sleep(1.5); client = run("--join=127.0.0.1", cars[1])
 outs = []
 for log, p in (host, client):
     try: p.wait(timeout=40)
@@ -32,6 +33,9 @@ for side, out in enumerate(outs):
 bad = len(own) != 6 or len(seen) != 6 or "MENU Друг вышел из игры" not in outs[1]
 kn = [o.split("KNOCKS ")[1].split()[0] if "KNOCKS " in o else "?" for o in outs]
 bad |= kn[0] != kn[1] or kn[0] in "?01"
+picks = [next((l for l in o.splitlines() if l.startswith("CARS")), "?") for o in outs]
+print("   машины:", picks[0][5:])
+if picks[0] != picks[1] or f"1:{cars[0]}:" not in picks[0] or f"2:{cars[1]}:" not in picks[0]: bad = True; print("   ОШИБКА: у друга", picks[1])
 print("   нокдаунов видно: хост", kn[0], "клиент", kn[1])
 for i in sorted(seen):
     o = own.get(i, []); ts = [t for t, _ in o]; errs = []

@@ -38,7 +38,10 @@ func _initialize() -> void:
 			last_shift = t
 		if t > 18.0 and not knocked:
 			knocked = true
-			main.knock.rpc(1, -1, Vector3(4, 0, 0)) if main.me.global_position.distance_to(main.cars[-1].global_position) < 40 else main.me.wreck(Vector3(4, 0, 0))
+			if main.me.global_position.distance_to(main.cars[-1].global_position) < 40:
+				main.knock.rpc(1, -1, Vector3(4, 0, 0))
+			else:
+				main.me.wreck(Vector3(4, 0, 0))
 		if t >= next:
 			next += 1
 			note.append("%3.0f км/ч, передача %d, %4.0f об%s%s%s" % [main.me.speed() * 3.6, au.gear + 1, au.rpm, ", занос" if main.me.drifting else "", ", нитро" if main.me.nitro_on else "", ", авария" if main.me.wrecked else ""])

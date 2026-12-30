@@ -7,7 +7,7 @@ extends SceneTree
 # wheel: что крутится (рег. выражение по имени узла и его предков), skip: что выбросить,
 # turn: поворот вокруг вертикали до «нос по -Z», length: длина в метрах, tex: предел текстуры.
 const CARS := {
-	"goblin": {wheel = "car_wheel", skip = "shadow|clearcoat", turn = 0.0, length = 4.62, tex = 2048},
+	"revuelto": {wheel = "Wheel_(F|B).*(Tire|Logo|rotor|Rim)", skip = "", turn = 180.0, length = 4.7, tex = 1024, paint = {Body = Color(0.09, 0.62, 0.12)}},
 	"w1": {wheel = "tire|rim|brake_disc", skip = "interior|seats|steering", turn = 0.0, length = 4.62, tex = 1024},
 	# Колёса спрятаны в общих деталях: вырезаем цилиндры. hub: |z| оси, высота, радиус, |x| от и до, сдвиг по z.
 	"one1": {wheel = "Object_3$", hub = [1.586, 0.393, 0.42, 0.78, 1.24], hub_mat = "lambert10SG", skip = "", turn = 180.0, length = 4.5, tex = 1024},
@@ -15,6 +15,8 @@ const CARS := {
 	# У P72 всё в одном материале: стекло отделяем по прозрачности картинки.
 	"p72": {wheel = "^$", hub = [1312.0, 343.0, 352.0, 650.0, 980.0, 42.0], hub_mat = "Standard32B531", glass = true, hue = 0.77, skip = "", turn = 180.0, length = 4.5, tex = 1024},
 }
+
+var _paint := {}
 
 
 func _initialize() -> void:
@@ -27,6 +29,7 @@ func _initialize() -> void:
 
 
 func _build(title: String, path: String, opt: Dictionary) -> void:
+	_paint = opt.get("paint", {})
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
 	if doc.append_from_file(path, state) != OK:
@@ -216,6 +219,8 @@ func _add(out: Node3D, title: String, list: Array, to_game: Transform3D, mats: D
 			mats[m] = m
 			if m is BaseMaterial3D:
 				_shrink(m, limit)
+				if m.resource_name in _paint:
+					m.albedo_color = _paint[m.resource_name]
 		if not tools.has(m):
 			tools[m] = SurfaceTool.new()
 			tools[m].begin(Mesh.PRIMITIVE_TRIANGLES)

@@ -1,6 +1,6 @@
 class_name Car extends RigidBody3D
 ## Аркадная машина: подвеска на лучах, а скорость и курс задаются напрямую.
-## Все числа для настройки ощущения от езды собраны здесь.
+## Общие числа для ощущения от езды собраны здесь, характер каждой машины в cars/specs.gd.
 
 signal bumped(other: Car, force: float, attacking: bool)  # other == null: стена
 
@@ -39,6 +39,7 @@ var track: Track
 var driver := Driver.PLAYER
 var color := Color.RED  # на карте и в подписи
 var model := "w1"  # файл из cars/
+var spec: Dictionary  # множители характера, Specs.CARS[model]
 var paint: Variant = null  # перекрасить кузов, если модель это умеет
 var locked := true  # стоим на старте
 
@@ -108,7 +109,8 @@ var _comp := [0.0, 0.0, 0.0, 0.0]
 
 
 func _ready() -> void:
-	mass = 1400.0
+	spec = Specs.CARS[model]
+	mass = 1400.0 * spec.mass
 	gravity_scale = 0.0 if driver == Driver.REMOTE else 2.0
 	continuous_cd = true
 	can_sleep = false
@@ -260,16 +262,16 @@ func _think(dt: float) -> void:
 	want_drift = false
 	if drifting:
 		var turn := 2.0 * sp * sin(angle) / to.length()
-		var into := (turn * drift_dir * sp / (DRIFT_ACCEL * maxf(1.0, pace)) - 0.55) / 0.45
+		var into: float = (turn * drift_dir * sp / (DRIFT_ACCEL * spec.drift * maxf(1.0, pace)) - 0.55) / 0.45
 		steer = clampf(into, -0.4, 1.0) * drift_dir
 		want_drift = near * drift_dir > 0.0035
 	else:
 		steer = clampf(angle * 4.0, -1, 1)
-		if absf(near) > 0.005 and sp * sp * absf(near) > GRIP_ACCEL * 0.7 and _ram == null:
+		if absf(near) > 0.005 and sp * sp * absf(near) > GRIP_ACCEL * spec.grip * 0.7 and _ram == null:
 			want_drift = true
 			steer = signf(near)
-	var limit := NITRO_SPEED * 1.2
-	var corner := minf(BOT_CORNER * pace * pace, DRIFT_ACCEL * maxf(1.0, pace) * 0.9)
+	var limit: float = NITRO_SPEED * spec.top * 1.2
+	var corner: float = spec.drift * minf(BOT_CORNER * pace * pace, DRIFT_ACCEL * maxf(1.0, pace) * 0.9)
 	for k in range(0, int(sp * sp / (2.0 * 24.0) / track.seg) + 8):
 		var c := absf(track.curv[posmod(idx + k, track.n)])
 		limit = minf(limit, sqrt(corner / maxf(c, 0.0001) + 2.0 * 24.0 * k * track.seg))
@@ -430,7 +432,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	else:
 		_fly(state, dt)
 	if not nitro_on and not locked:
-		nitro = minf(1.0, nitro + (NITRO_DRIFT_GAIN if drifting else NITRO_IDLE_GAIN) * dt)
+		nitro = minf(1.0, nitro + (NITRO_DRIFT_GAIN * spec.charge if drifting else NITRO_IDLE_GAIN) * dt)
 
 
 func _read_contacts(state: PhysicsDirectBodyState3D) -> void:
@@ -482,7 +484,7 @@ func _suspension(state: PhysicsDirectBodyState3D) -> Vector3:
 		var r: Vector3 = q.from - xf.origin
 		var v := state.linear_velocity + state.angular_velocity.cross(r)
 		_comp[i] = RAY_LEN - q.from.distance_to(hit.position)
-		state.apply_force(hn * maxf(0.0, SPRING * _comp[i] - DAMPING * v.dot(hn)), r)
+		state.apply_force(hn * maxf(0.0, SPRING * _comp[i] - DAMPING * v.dot(hn)) * spec.mass, r)
 		sum += hn
 		hits += 1
 	return sum.normalized() if hits >= 2 else Vector3.ZERO
@@ -502,18 +504,18 @@ func _drive(state: PhysicsDirectBodyState3D, n: Vector3, dt: float) -> void:
 	_update_drift(vf, sp, dt)
 
 	# Тяга и торможение
-	var top := (NITRO_SPEED if nitro_on else MAX_SPEED) * pace
+	var top: float = (NITRO_SPEED if nitro_on else MAX_SPEED) * spec.top * pace
 	var gas := 1.0 if nitro_on else throttle
 	var a := 0.0
 	if gas > 0.0 and sp < top:
-		a += (ACCEL + (NITRO_ACCEL if nitro_on else 0.0)) * pace * gas * (1.0 - pow(sp / top, 3.0))
+		a += (ACCEL * spec.accel + (NITRO_ACCEL * spec.boost if nitro_on else 0.0)) * pace * gas * (1.0 - pow(sp / top, 3.0))
 	elif gas == 0.0:
 		a -= signf(vf) * minf(3.0, absf(vf) / dt)
 	if sp > top:
 		a -= (sp - top) * 0.5
 	if brake > 0.0 and not drifting:
 		if vf > 0.5:
-			a -= BRAKE * brake
+			a -= BRAKE * spec.brake * brake
 		elif vf > -REVERSE_SPEED:
 			a -= 12.0 * brake
 
@@ -522,17 +524,17 @@ func _drive(state: PhysicsDirectBodyState3D, n: Vector3, dt: float) -> void:
 	slip = v.signed_angle_to(f, n) if vf > 5.0 else 0.0
 	if drifting:
 		var into := steer * drift_dir
-		var turn := minf(TURN_RATE * 1.4, DRIFT_ACCEL * maxf(1.0, pace) / sp) * (0.55 + 0.45 * into)
+		var turn := minf(TURN_RATE * 1.4, DRIFT_ACCEL * spec.drift * maxf(1.0, pace) / sp) * (0.55 + 0.45 * into)
 		v = v.rotated(n, -drift_dir * turn * dt)
 		v = v.normalized() * maxf(0.0, sp + (a - 4.0) * dt)
-		yaw = -drift_dir * turn + (-drift_dir * (DRIFT_ANGLE + 0.2 * into) - slip) * 5.0
+		yaw = -drift_dir * turn + (-drift_dir * (DRIFT_ANGLE * spec.angle + 0.2 * into) - slip) * 5.0
 		drift_m += sp * dt
 	else:
 		_after_drift = minf(1.0, _after_drift + dt / 0.6)
-		yaw = -steer * minf(TURN_RATE, GRIP_ACCEL * maxf(1.0, pace) / maxf(sp, 1.0)) * clampf(absf(vf) / 6.0, 0, 1) * signf(vf)
+		yaw = -steer * minf(TURN_RATE * spec.turn, GRIP_ACCEL * spec.grip * maxf(1.0, pace) / maxf(sp, 1.0)) * clampf(absf(vf) / 6.0, 0, 1) * signf(vf)
 		yaw -= slip * 4.0 * (1.0 - _after_drift)
 		var lat := v.dot(r)
-		var lat2 := lat * exp(-lerpf(2.5, GRIP, _after_drift) * dt)
+		var lat2 := lat * exp(-lerpf(2.5, GRIP * spec.stick, _after_drift) * dt)
 		# В обычном повороте не теряем скорость, а в сильном боковом скольжении теряем.
 		if absf(lat) < absf(vf) * 0.8:
 			vf = signf(vf) * sqrt(maxf(0.0, vf * vf + lat * lat - lat2 * lat2))
@@ -547,7 +549,7 @@ func _drive(state: PhysicsDirectBodyState3D, n: Vector3, dt: float) -> void:
 	var wn := w.dot(n)
 	w = (w - n * wn) * exp(-2.5 * dt) + n * lerpf(wn, yaw, 1.0 - exp(-YAW_RESPONSE * dt))
 	state.angular_velocity = w
-	state.apply_central_force(-n * sp * sp * 1.5)
+	state.apply_central_force(-n * sp * sp * 1.5 * spec.mass)
 
 
 func _update_drift(vf: float, sp: float, dt: float) -> void:

@@ -25,6 +25,8 @@ func _initialize() -> void:
 				return
 			continue
 		if main.cars.size() == 6:
+			if not started:
+				print("CARS ", main.cars.keys().map(func(id: int) -> String: return "%s:%s:%s" % [mini(id, 2), main.cars[id].model, main.cars[id].paint]))
 			started = true
 			knocks = main.knocks
 			# По нокдауну с каждой стороны: друг сбивает соперника, потом хост сбивает друга.
