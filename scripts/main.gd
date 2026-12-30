@@ -63,7 +63,9 @@ var _agreed := {}  # id игрока -> нажал «Готов»
 var lobby := false  # выбираем машины перед гонкой по сети
 var campaign := false  # открыта кампания: её экран или заезд
 var event := {}  # заезд кампании, пусто: обычная гонка
+var chapter := 0  # глава на экране кампании
 var event_id := 0
+var _tracks := {}  # глава -> построенная трасса
 var kills := {}  # id -> скольких сбил за заезд
 var stats := {}  # что считаем для целей: drift, ramps, wrecks
 var _next_out := 0.0
@@ -84,9 +86,7 @@ func _ready() -> void:
 		ResourceLoader.load_threaded_request("res://cars/%s.glb" % m)
 	_bind_keys()
 	_world()
-	track = Track.new()
-	add_child(track)
-	pickups.track = track
+	go_to(0)
 	pickups.cars = cars
 	pickups.touched.connect(func(id: int, spot: int) -> void: take.rpc(id, spot))
 	add_child(pickups)
@@ -111,6 +111,10 @@ func _ready() -> void:
 	hud.leave.connect(func() -> void: to_menu())
 	hud.campaign.connect(open_campaign)
 	hud.event_chosen.connect(play_event)
+	hud.chapter_step.connect(func(step: int) -> void:
+		chapter = posmod(chapter + step, Campaign.CHAPTERS.size())
+		event_id = 0
+		open_campaign())
 	hud.fullscreen.connect(func() -> void: set_fullscreen(not _is_full()))
 	hud.race.hide()
 	get_window().size_changed.connect(_fit_render)
@@ -137,7 +141,9 @@ func _ready() -> void:
 
 func _read_args() -> void:
 	for a in OS.get_cmdline_user_args():
-		if a == "--bot":
+		if a == "--open":
+			Campaign.everything = true
+		elif a == "--bot":
 			bot_test = true
 		elif a.begins_with("--port="):
 			port = a.get_slice("=", 1).to_int()
@@ -165,7 +171,6 @@ func _show_parade() -> void:
 	while Specs.ORDER.any(func(m: String) -> bool: return ResourceLoader.load_threaded_get_status("res://cars/%s.glb" % m) == ResourceLoader.THREAD_LOAD_IN_PROGRESS):
 		await get_tree().process_frame
 	_load_garage()
-	_parade.transform = track.pose(0, 0.0, 0.0)
 	for k in _garage.size():
 		var c: Node3D = _garage[k].instantiate()
 		_parade.add_child(c)
@@ -364,17 +369,19 @@ func open_campaign() -> void:
 		if not model in Campaign.owned():
 			model = "w1"
 		hud.show_car(model)
+	_clear_cars()
+	go_to(chapter)
 	_show_menu()
-	hud.show_campaign(event_id)
+	hud.show_campaign(chapter, event_id)
 
 
 func play_event(id: int) -> void:
-	if not campaign or not Campaign.is_open(id):
+	if not campaign or not Campaign.is_open(chapter, id):
 		return
 	_load_garage()
 	_close_net()
 	event_id = id
-	event = Campaign.EVENTS[id]
+	event = Campaign.CHAPTERS[chapter].EVENTS[id]
 	_start([1])
 
 
@@ -384,6 +391,8 @@ func _leave_campaign() -> void:
 		campaign = false
 		model = _free_model
 		hud.show_car(model)
+	_clear_cars()
+	go_to(0)
 
 
 func play_host() -> void:
@@ -564,7 +573,7 @@ func _start(players: Array) -> void:
 		if id > 0:
 			return _picks[id]
 		if event.has("boss"):
-			return Campaign.PRIZE
+			return track.chapter.PRIZE
 		return SPARE if free.is_empty() else free.pop_front())
 	start_race.rpc(ids, models)
 
@@ -828,13 +837,13 @@ func _stop_event() -> void:
 
 func _award() -> void:
 	_awarded = true
-	var had := Campaign.beaten()
+	var had := Campaign.beaten(chapter)
 	var mask := 0
 	for k in 3:
 		mask |= int(_goal_state(event.goals[k]) > 0) << k
-	Campaign.add(event_id, mask)
-	if Campaign.beaten() and not had:
-		hint = "De Tomaso P72 теперь ваша!"
+	Campaign.add(chapter, event_id, mask)
+	if Campaign.beaten(chapter) and not had:
+		hint = tr("%s теперь ваша!") % Specs.CARS[track.chapter.PRIZE].title
 
 
 ## 1 выполнена, 0 ещё нет, -1 уже не выйдет.
@@ -1074,38 +1083,37 @@ func _action(title: String, keys: Array, buttons: Array, axis := -1, side := 0) 
 
 
 func _world() -> void:
-	var sun := _sun
-	sun.rotation_degrees = Vector3(-34, 52, 0)
-	sun.light_energy = 1.55
-	sun.light_color = Color(1.0, 0.83, 0.62)
-	sun.light_angular_distance = 0.5
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 260.0
-	add_child(sun)
-	var sky := ShaderMaterial.new()
-	sky.shader = load("res://shaders/sky.gdshader")
-	sky.set_shader_parameter("clouds", Canyon.noise_tex(0.008))
+	_sun.light_angular_distance = 0.5
+	_sun.shadow_enabled = true
+	add_child(_sun)
 	var env := _env
 	env.background_mode = Environment.BG_SKY
-	env.sky = Sky.new()
-	env.sky.sky_material = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_white = 6.0
-	env.glow_enabled = true
-	env.glow_intensity = 0.6
-	env.ssao_enabled = true
 	env.ssao_radius = 2.0
 	env.ssao_intensity = 2.0
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.86, 0.62, 0.45)
-	env.fog_sun_scatter = 0.25
-	env.fog_density = 0.0011
 	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 1.12
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
+
+
+## Переехать на трассу главы. Построенные трассы держим в памяти: возврат мгновенный.
+func go_to(ch: int) -> void:
+	if track:
+		if track.chapter == Campaign.CHAPTERS[ch]:
+			return
+		remove_child(track)
+	if not _tracks.has(ch):
+		_tracks[ch] = Track.new(Campaign.CHAPTERS[ch])
+	track = _tracks[ch]
+	add_child(track)
+	pickups.lay(track)
+	track.chapter.light(_sun, _env)
+	if hud:
+		set_fast(fast)  # свет главы мог сменить то, что зависит от режима «быстро»
+	_parade.transform = track.pose(0, 0.0, 0.0)

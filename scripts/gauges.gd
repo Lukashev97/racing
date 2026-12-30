@@ -14,6 +14,7 @@ const BACK := Color(0.02, 0.03, 0.06, 0.55)
 
 var car: Car
 var cars := {}
+var _track: Track
 var _path := PackedVector2Array()
 var _origin := Vector2.ZERO
 var _scale := 1.0
@@ -26,7 +27,7 @@ func _ready() -> void:
 
 
 func show_race(mine: Car, all: Dictionary, dt: float) -> void:
-	if _path.is_empty():
+	if mine.track != _track:
 		_fit(mine.track)
 	car = mine
 	cars = all
@@ -36,6 +37,8 @@ func show_race(mine: Car, all: Dictionary, dt: float) -> void:
 
 ## Вписывает трассу в прямоугольник карты: старт смотрит вверх.
 func _fit(track: Track) -> void:
+	_track = track
+	_path.clear()
 	var lo := Vector2.INF
 	var hi := -Vector2.INF
 	for p in track.pos:

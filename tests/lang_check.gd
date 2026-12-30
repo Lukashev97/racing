@@ -31,14 +31,22 @@ func _initialize() -> void:
 				var t := m.get_string(1).c_unescape()
 				if rus.search(t) and t != "Русский":  # подсказка флага: язык на нём самом
 					used[t] = f
+	var EN: Dictionary = Lang.EN.duplicate()
+	for c: GDScript in Lang.Campaign.CHAPTERS:
+		check(c.EVENTS.size() == Lang.Campaign.EVENTS and c.EVENTS[-1].has("boss"), "%s: заездов сколько надо, последний с боссом" % c.TITLE)
+		EN.merge(c.EN)
+		used[c.TITLE] = c.ID
+		for e: Dictionary in c.EVENTS:
+			for t: String in [e.title, e.about] + e.goals.map(func(g: Array) -> String: return g[2]):
+				used[t] = c.ID
 	check(used.size() > 80, "надписей в коде: %d" % used.size())
-	check(used.keys().filter(func(t: String) -> bool: return not t in Lang.EN).is_empty(), "без перевода: %s" % [used.keys().filter(func(t: String) -> bool: return not t in Lang.EN)])
-	check(Lang.EN.keys().filter(func(t: String) -> bool: return not t in used).is_empty(), "лишние переводы: %s" % [Lang.EN.keys().filter(func(t: String) -> bool: return not t in used)])
-	for t: String in Lang.EN:
+	check(used.keys().filter(func(t: String) -> bool: return not t in EN).is_empty(), "без перевода: %s" % [used.keys().filter(func(t: String) -> bool: return not t in EN)])
+	check(EN.keys().filter(func(t: String) -> bool: return not t in used).is_empty(), "лишние переводы: %s" % [EN.keys().filter(func(t: String) -> bool: return not t in used)])
+	for t: String in EN:
 		var a := spec.search_all(t).map(func(m: RegExMatch) -> String: return m.get_string())
-		var b := spec.search_all(Lang.EN[t]).map(func(m: RegExMatch) -> String: return m.get_string())
-		if a != b or rus.search(Lang.EN[t]):
-			check(false, "подстановки или русские буквы: " + Lang.EN[t])
+		var b := spec.search_all(EN[t]).map(func(m: RegExMatch) -> String: return m.get_string())
+		if a != b or rus.search(EN[t]):
+			check(false, "подстановки или русские буквы: " + EN[t])
 
 	var main: Node = load("res://main.tscn").instantiate()
 	root.add_child(main)

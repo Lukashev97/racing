@@ -6,10 +6,6 @@ signal touched(id: int, spot: int)
 
 const NITRO := 0
 const ARMOR := 1
-# По одному бусту, чтобы за него приходилось бороться: [доля круга, место поперёк дороги, что лежит].
-# Доля сдвигается до ближайшей прямой. Щитов мало, иначе пропадают тараны.
-const SPOTS := [[0.09, 0.0, NITRO], [0.2, -5.0, NITRO], [0.31, 4.0, ARMOR], [0.42, 0.0, NITRO],
-	[0.53, 5.0, NITRO], [0.64, -4.0, NITRO], [0.75, 0.0, ARMOR], [0.87, -3.0, NITRO]]
 const BACK_AFTER := 5.0  # секунд: достаётся одному, остальным из той же группы уже нет
 const NITRO_COLOR := Color(0.1, 0.55, 1.0)
 const ARMOR_COLOR := Color(0.2, 1.0, 0.35)
@@ -19,8 +15,13 @@ var cars := {}
 var spots := []  # {i, side, kind, at, node, wait}
 
 
-func _ready() -> void:
-	for p: Array in SPOTS:
+## Разложить бусты по трассе.
+func lay(on: Track) -> void:
+	track = on
+	for s: Dictionary in spots:
+		s.node.queue_free()
+	spots.clear()
+	for p: Array in track.chapter.SPOTS:
 		var i := int(p[0] * track.n)
 		while absf(track.curv[posmod(i, track.n)]) > 0.004:
 			i += 1
@@ -73,7 +74,7 @@ func lane_for(c: Car, lane: float) -> float:
 		if gap > 6.0 and gap < 110.0 and s.wait <= 0.0 and (s.kind == NITRO and c.nitro < 0.75 or s.kind == ARMOR and c.armor <= 0.0):
 			return s.side
 	# Трамплин тоже цель, если до него недалеко перестраиваться.
-	for r: Array in Track.RAMPS:
+	for r: Array in track.chapter.RAMPS:
 		var gap := wrapf(r[0] * track.seg - c.travel, -track.length / 2, track.length / 2)
 		if gap > 6.0 and gap < 110.0 and absf(r[1] - lane) < 7.0:
 			return r[1]

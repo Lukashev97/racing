@@ -28,13 +28,13 @@ func _initialize() -> void:
 	root.size = Vector2i(1920, 1080)
 	await process_frame
 	var C: GDScript = main.Campaign
-	var count: int = C.EVENTS.size()
+	var count: int = C.EVENTS
 	main.bot_test = true
 	main.model = "one1"
 
 	main.open_campaign()
 	await wait(0.1)
-	check(range(count).filter(func(k: int) -> bool: return C.is_open(k)) == [0], "сначала открыт только первый заезд")
+	check(range(count).filter(func(k: int) -> bool: return C.is_open(0, k)) == [0], "сначала открыт только первый заезд")
 	check(main.model == "w1", "в кампании едем на своей машине")
 	main.hud.car_step.emit(1)
 	check(main.model == "w1", "чужую машину выбрать нельзя")
@@ -46,7 +46,7 @@ func _initialize() -> void:
 	await go(0)
 	main.me.travel = 2 * main.track.length
 	await wait(0.1)
-	check(main._place(1) == 1 and C.masks()[0] == 3 and C.is_open(1) and not C.is_open(2), "победа в гонке: две звезды из трёх, открыт второй заезд")
+	check(main._place(1) == 1 and C.masks(0)[0] == 3 and C.is_open(0, 1) and not C.is_open(0, 2), "победа в гонке: две звезды из трёх, открыт второй заезд")
 	main.open_campaign()
 	check(main.me == null and main.hud._campaign.visible and main.hud._events[0].get_child(0).get_child(1).state == 1, "после заезда снова список, звёзды видны")
 	await go(0)
@@ -56,9 +56,9 @@ func _initialize() -> void:
 	main.finish.rpc(-3, 1.0)
 	main.me.travel = 2 * main.track.length
 	await wait(0.1)
-	check(C.masks()[0] == 7, "недостающая звезда добавилась, прежние не пропали")
+	check(C.masks(0)[0] == 7, "недостающая звезда добавилась, прежние не пропали")
 
-	C._masks[1] = 1
+	C._masks[0][1] = 1
 	await go(2)
 	await wait(41.0)
 	check(main.cars.size() == 4 and main._gone.size() == 1 or main.finished.has(1), "через 40 секунд выбыл первый, машин %d" % main.cars.size())
@@ -76,7 +76,7 @@ func _initialize() -> void:
 	await wait(0.1)
 	check(main.finished.has(1) and main._place(1) == 5 and main.cars.size() == 5, "последним был игрок: заезд окончен, пятое место")
 
-	C._masks[2] = 1
+	C._masks[0][2] = 1
 	await go(3)
 	check(main._place(1) == 5, "охота: без сбитых победы нет")
 	main.cars[-1].global_position = main.me.global_position + Vector3.UP * 3.0
@@ -84,18 +84,18 @@ func _initialize() -> void:
 	check(main.kills.get(1) == 1 and main._place(1) == 1, "сбитый засчитан")
 	main.clock = 89.99
 	await wait(0.1)
-	check(main.finished.has(1) and C.masks()[3] == 2, "90 секунд вышли, звезда за победу")
+	check(main.finished.has(1) and C.masks(0)[3] == 2, "90 секунд вышли, звезда за победу")
 	var had: int = main.kills[1]
 	main.cars[-2].wrecked = false
 	main.cars[-2].global_position = main.me.global_position + Vector3.UP * 3.0
 	main.knock.rpc(1, -2, Vector3.ZERO)
 	check(main.kills[1] == had, "после конца счёт не меняется")
 
-	C._masks[4] = 1
-	check(not C.is_open(5), "босс закрыт: звёзд %d" % C.total(false))
-	C._masks[2] = 7
-	C._masks[1] = 7
-	check(C.is_open(5), "босс открыт: звёзд %d" % C.total(false))
+	C._masks[0][4] = 1
+	check(not C.is_open(0, 5), "босс закрыт: звёзд %d" % C.total(0, false))
+	C._masks[0][2] = 7
+	C._masks[0][1] = 7
+	check(C.is_open(0, 5), "босс открыт: звёзд %d" % C.total(0, false))
 	await go(5)
 	check(main.cars.size() == 2 and main.cars[-4].model == "p72", "дуэль: только Шторм на своей P72")
 	main.me.travel = 3 * main.track.length

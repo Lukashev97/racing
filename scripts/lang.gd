@@ -2,6 +2,8 @@ extends RefCounted
 ## Язык игры. Русский текст в коде служит ключом, здесь его английский перевод.
 ## Без class_name: класс, пришедший с обновлением, старая сборка по имени не найдёт.
 
+const Campaign := preload("res://scripts/campaign.gd")
+
 const EN := {
 	# Меню
 	"Ехать одному": "Race solo",
@@ -20,35 +22,12 @@ const EN := {
 	"Кампания": "Campaign",
 	"КАМПАНИЯ": "CAMPAIGN",
 	"Назад": "Back",
-	"Глава 1. Каньон. Звёзд: %d из %d": "Chapter 1. Canyon. Stars: %d of %d",
+	"Глава %d. %s": "Chapter %d. %s",
+	"Звёзд: %d из %d": "Stars: %d of %d",
+	"Глава откроется победой над боссом прошлой": "Beat the previous boss to open this chapter",
 	"Откроется за %d звёзд в заездах 1-5, сейчас %d": "Opens at %d stars from events 1-5, you have %d",
 	"Сначала получите звезду в прошлом заезде": "Earn a star in the previous event first",
-	"Разминка": "Warm-up",
-	"Гонка на два круга против всех четверых": "A two-lap race against all four rivals",
-	"В полёте": "Airborne",
-	"Гонка на три круга. Трамплины дают ускорение": "A three-lap race. Ramps give a speed boost",
-	"На вылет": "Elimination",
-	"Первый вылет через 40 секунд, дальше каждые 20 выбывает последний": "First elimination after 40 seconds, then the last car is out every 20",
-	"Охота": "Hunt",
-	"90 секунд: побеждает тот, кто собьёт больше всех": "90 seconds: whoever knocks out the most rivals wins",
-	"Без ошибок": "No mistakes",
-	"Гонка на три круга. Соперники быстрее и злее": "A three-lap race. Rivals are faster and meaner",
-	"Дуэль со Штормом": "Duel with Storm",
-	"Один на один, три круга. Победите, и его De Tomaso P72 ваша": "One on one, three laps. Win and the De Tomaso P72 is yours",
-	"Приехать в тройке": "Finish in the top three",
-	"Победить": "Win",
-	"Проехать 1000 м в заносе": "Drift for 1000 m",
-	"Прыгнуть с восьми трамплинов": "Jump off eight ramps",
-	"Остаться в тройке": "Stay in the top three",
-	"Остаться последним на трассе": "Be the last car standing",
-	"Сбить соперника": "Knock out a rival",
-	"Сбить двоих": "Knock out two",
-	"Сбить больше всех": "Knock out the most",
-	"Сбить четверых": "Knock out four",
-	"Ни разу не разбиться": "Never get wrecked",
-	"Победить Шторма": "Beat Storm",
-	"Сбить Шторма": "Knock out Storm",
-	"De Tomaso P72 теперь ваша!": "The De Tomaso P72 is now yours!",
+	"%s теперь ваша!": "The %s is now yours!",
 	"ВЫБЫЛ: %s": "OUT: %s",
 	"ВЫ ВЫБЫЛИ": "YOU ARE OUT",
 	"Вы последний! До вылета %d с": "You are last! Out in %d s",
@@ -162,8 +141,9 @@ static func use(locale: String) -> void:
 	if _en == null:
 		_en = Translation.new()
 		_en.locale = "en"
-		for key: String in EN:
-			_en.add_message(key, EN[key])
+		for words: Dictionary in [EN] + Campaign.CHAPTERS.map(func(c: GDScript) -> Dictionary: return c.EN):
+			for key: String in words:
+				_en.add_message(key, words[key])
 	# Для русского перевод убираем совсем: иначе Godot берёт английский как запасной.
 	TranslationServer.remove_translation(_en)
 	if locale == "en":

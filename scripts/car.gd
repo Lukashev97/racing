@@ -331,7 +331,7 @@ func _think(dt: float) -> void:
 		want_drift = near * drift_dir > 0.0035
 	else:
 		steer = clampf(angle * 4.0, -1, 1)
-		if absf(near) > 0.005 and sp * sp * absf(near) > GRIP_ACCEL * spec.grip * 0.7 and _ram == null:
+		if absf(near) > 0.005 and sp * sp * absf(near) > GRIP_ACCEL * spec.grip * track.chapter.GRIP * 0.7 and _ram == null:
 			want_drift = true
 			steer = signf(near)
 	var limit: float = NITRO_SPEED * spec.top * 1.2
@@ -596,7 +596,7 @@ func _drive(state: PhysicsDirectBodyState3D, n: Vector3, dt: float) -> void:
 		drift_m += sp * dt
 	else:
 		_after_drift = minf(1.0, _after_drift + dt / 0.6)
-		yaw = -steer * minf(TURN_RATE * spec.turn, GRIP_ACCEL * spec.grip * maxf(1.0, pace) / maxf(sp, 1.0)) * clampf(absf(vf) / 6.0, 0, 1) * signf(vf)
+		yaw = -steer * minf(TURN_RATE * spec.turn, GRIP_ACCEL * spec.grip * track.chapter.GRIP * maxf(1.0, pace) / maxf(sp, 1.0)) * clampf(absf(vf) / 6.0, 0, 1) * signf(vf)
 		yaw -= slip * 4.0 * (1.0 - _after_drift)
 		var lat := v.dot(r)
 		var lat2 := lat * exp(-lerpf(2.5, GRIP * spec.stick, _after_drift) * dt)

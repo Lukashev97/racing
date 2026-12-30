@@ -12,6 +12,7 @@ signal leave
 signal language(locale: String)
 signal campaign
 signal event_chosen(id: int)
+signal chapter_step(step: int)
 
 const Lang := preload("res://scripts/lang.gd")
 
@@ -53,6 +54,8 @@ var _car_bars := {}
 var _campaign: Control
 var _events := []  # кнопки заездов, у каждой ряд звёзд
 var _stars_total: Label
+var _chapter_title: Label
+var _chapter := 0
 var _about: Label
 var _about_goals: VBoxContainer
 var _goals: VBoxContainer
@@ -273,8 +276,14 @@ func _build_campaign() -> void:
 	_campaign = box.get_parent()
 	_campaign.hide()
 	box.custom_minimum_size.x = 580
+	var row_top := HBoxContainer.new()
+	box.add_child(row_top)
+	_button(row_top, "◀", func() -> void: chapter_step.emit(-1)).custom_minimum_size.x = 56
+	_chapter_title = _label(row_top, 28, Control.PRESET_TOP_LEFT, Vector2.ZERO)
+	_chapter_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(row_top, "▶", func() -> void: chapter_step.emit(1)).custom_minimum_size.x = 56
 	_stars_total = _label(box, 22, Control.PRESET_TOP_LEFT, Vector2.ZERO)
-	for k in Campaign.EVENTS.size():
+	for k in Campaign.EVENTS:
 		var b := _button(box, "", func() -> void: event_chosen.emit(k))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.custom_minimum_size.y = 52
@@ -298,23 +307,27 @@ func _build_campaign() -> void:
 	_button(box, "Назад", func() -> void: leave.emit())
 
 
-func show_campaign(focus: int) -> void:
-	_stars_total.text = tr("Глава 1. Каньон. Звёзд: %d из %d") % [Campaign.total(), Campaign.EVENTS.size() * 3]
+func show_campaign(chapter: int, focus: int) -> void:
+	_chapter = chapter
+	_chapter_title.text = tr("Глава %d. %s") % [chapter + 1, tr(Campaign.CHAPTERS[chapter].TITLE)]
+	_stars_total.text = tr("Звёзд: %d из %d") % [Campaign.total(chapter), Campaign.EVENTS * 3]
 	for k in _events.size():
-		_events[k].disabled = not Campaign.is_open(k)
-		_events[k].text = "  %d.  %s" % [k + 1, tr(Campaign.EVENTS[k].title)]
+		_events[k].disabled = not Campaign.is_open(chapter, k)
+		_events[k].text = "  %d.  %s" % [k + 1, tr(Campaign.CHAPTERS[chapter].EVENTS[k].title)]
 		for i in 3:
-			_events[k].get_child(0).get_child(i).state = int(i < Campaign.stars(k))
+			_events[k].get_child(0).get_child(i).state = int(i < Campaign.stars(chapter, k))
 	_events[focus].grab_focus()
 	_show_about(focus)
 
 
 func _show_about(k: int) -> void:
-	var e: Dictionary = Campaign.EVENTS[k]
+	var e: Dictionary = Campaign.CHAPTERS[_chapter].EVENTS[k]
 	_about.text = e.about
-	if not Campaign.is_open(k):
-		_about.text = tr("Откроется за %d звёзд в заездах 1-5, сейчас %d") % [Campaign.BOSS_STARS, Campaign.total(false)] if e.has("boss") else tr("Сначала получите звезду в прошлом заезде")
-	_fill_goals(_about_goals, range(3).map(func(i: int) -> Array: return [tr(e.goals[i][2]), Campaign.masks()[k] >> i & 1]), false)
+	if not Campaign.chapter_open(_chapter):
+		_about.text = "Глава откроется победой над боссом прошлой"
+	elif not Campaign.is_open(_chapter, k):
+		_about.text = tr("Откроется за %d звёзд в заездах 1-5, сейчас %d") % [Campaign.BOSS_STARS, Campaign.total(_chapter, false)] if e.has("boss") else tr("Сначала получите звезду в прошлом заезде")
+	_fill_goals(_about_goals, range(3).map(func(i: int) -> Array: return [tr(e.goals[i][2]), Campaign.masks(_chapter)[k] >> i & 1]), false)
 
 
 ## Цели текущего заезда под временем; пусто: спрятать.

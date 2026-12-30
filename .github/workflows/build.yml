@@ -43,10 +43,11 @@ jobs:
           timeout 300 "$GODOT" --headless --path . --fixed-fps 120 -s tests/finish_check.gd > finish.txt 2>&1 & h=$!
           timeout 300 "$GODOT" --headless --path . -s tests/lang_check.gd > lang.txt 2>&1 & i=$!
           timeout 300 "$GODOT" --headless --path . --fixed-fps 120 -s tests/campaign_check.gd > campaign.txt 2>&1 & j=$!
+          timeout 300 "$GODOT" --headless --path . --fixed-fps 120 -s tests/place_check.gd > place.txt 2>&1 & k=$!
           code=0
-          for p in $a $b $c $d $e $f $g $h $i $j; do wait $p || code=1; done
+          for p in $a $b $c $d $e $f $g $h $i $j $k; do wait $p || code=1; done
           python3 tests/lobby_check.py || code=1  # отдельно: две копии игры идут в реальном времени
-          cat drive.txt race.txt cars.txt wreck.txt boost.txt finish.txt lang.txt campaign.txt update.txt sound.txt
+          cat drive.txt race.txt cars.txt wreck.txt boost.txt finish.txt lang.txt campaign.txt place.txt update.txt sound.txt
           exit $code
 
   release:

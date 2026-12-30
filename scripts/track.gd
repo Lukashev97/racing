@@ -3,15 +3,9 @@ class_name Track extends Node3D
 
 const WIDTH := 20.0
 const STEP := 4.0
-const POINTS: Array[Vector3] = [
-	Vector3(0, 0, 150), Vector3(0, 0, -100), Vector3(0, 2, -330), Vector3(90, 8, -500),
-	Vector3(280, 14, -540), Vector3(420, 16, -430), Vector3(430, 12, -260), Vector3(540, 8, -130),
-	Vector3(720, 10, -130), Vector3(830, 14, 10), Vector3(780, 10, 190), Vector3(600, 4, 240),
-	Vector3(480, 2, 330), Vector3(330, 0, 420), Vector3(120, 0, 410), Vector3(20, 0, 300)]
-# Трамплины: [номер сечения, место поперёк]. Дальше 120-150 м без крутых поворотов, чтобы было куда сесть.
-const RAMPS := [[27, 5.5], [70, -5.5], [128, 5.5], [512, 5.5], [560, -5.5], [632, 5.5]]
 const RAMP := Vector3(6, 1.8, 14)
 
+var chapter: GDScript  # откуда форма дороги и окрестности: chapters/*.gd
 var n: int
 var length: float
 var seg: float
@@ -23,13 +17,15 @@ var ramps: Array[Transform3D] = []
 var curv: PackedFloat32Array  # со знаком, + направо, 1/м
 
 
-func _init() -> void:
+func _init(from: GDScript = null) -> void:
+	chapter = from if from else load("res://chapters/canyon.gd")
+	var points: Array = chapter.POINTS
 	var c := Curve3D.new()
 	c.bake_interval = 1.0
-	for i in POINTS.size() + 1:
-		var a := POINTS[posmod(i - 1, POINTS.size())]
-		var b := POINTS[(i + 1) % POINTS.size()]
-		c.add_point(POINTS[i % POINTS.size()], (a - b) / 6.0, (b - a) / 6.0)
+	for i in points.size() + 1:
+		var a : Vector3 = points[posmod(i - 1, points.size())]
+		var b : Vector3 = points[(i + 1) % points.size()]
+		c.add_point(points[i % points.size()], (a - b) / 6.0, (b - a) / 6.0)
 	length = c.get_baked_length()
 	n = roundi(length / STEP)
 	seg = length / n
@@ -50,18 +46,19 @@ func _init() -> void:
 		var r := fwd[i].cross(Vector3.UP).normalized().rotated(fwd[i], clampf(curv[i] * 10.0, -0.13, 0.13))
 		right.append(r)
 		up.append(r.cross(fwd[i]))
-	for p: Array in RAMPS:
+	for p: Array in chapter.RAMPS:
 		ramps.append(pose(p[0], p[1], 0.0))
 
 
 func _ready() -> void:
-	_strip("road", -1, load("res://shaders/road.gdshader"))
-	_strip("left", 0, load("res://shaders/wall.gdshader"))
-	_strip("right", 1, load("res://shaders/wall.gdshader"))
+	_strip("road", -1, load(chapter.ROAD))
+	_strip("left", 0, load(chapter.WALL))
+	_strip("right", 1, load(chapter.WALL))
 	_colliders()
 	for at in ramps:
 		_ramp(at)
-	_scenery()
+	_gate()
+	chapter.build(self)
 
 
 ## Ближайшая точка трассы. hint >= 0 ищет только рядом с прошлой позицией.
@@ -219,21 +216,17 @@ func _mat(c: Color) -> StandardMaterial3D:
 	return m
 
 
-func _scenery() -> void:
-	# Световозвращатели на бортике: по ним чувствуется скорость.
-	var posts: Array[Transform3D] = []
+## Световые столбики на бортиках: по ним чувствуется скорость.
+func posts(color: Color, light: Color) -> void:
+	var at: Array[Transform3D] = []
 	for i in range(0, n, 3):
 		for s: float in [-1.0, 1.0]:
-			posts.append(pose(i, s * (WIDTH / 2 + 0.15), 1.12).scaled_local(Vector3(0.1, 0.24, 0.16)))
-	var glow := _mat(Color(1.0, 0.75, 0.3))
+			at.append(pose(i, s * (WIDTH / 2 + 0.15), 1.12).scaled_local(Vector3(0.1, 0.24, 0.16)))
+	var glow := _mat(color)
 	glow.emission_enabled = true
-	glow.emission = Color(1.0, 0.5, 0.1)
+	glow.emission = light
 	glow.emission_energy_multiplier = 1.5
-	_boxes(posts, glow)
-	_gate()
-	var canyon := Canyon.new(self)
-	add_child(canyon)
-	canyon.build()
+	_boxes(at, glow)
 
 
 ## Стартовые ворота.

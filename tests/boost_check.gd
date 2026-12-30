@@ -67,7 +67,7 @@ func _initialize() -> void:
 	check(me.wrecked, "без брони тот же удар сбивает")
 
 	await wait(0.1)
-	for r: Array in Track.RAMPS:
+	for r: Array in main.track.chapter.RAMPS:
 		var line := ""
 		var bad := ""
 		for speed: float in [40.0, 80.0, 108.0]:
