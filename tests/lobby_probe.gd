@@ -26,6 +26,7 @@ func _initialize() -> void:
 	var my_id := func() -> int: return main.multiplayer.get_unique_id()
 	var pal := func() -> int: return main.multiplayer.get_peers()[0]
 	await process_frame
+	main.Campaign.everything = true  # чтобы сменить машину на любую
 	if hosting:
 		say(main.lobby and main.cars.is_empty() and main.hud._lobby.visible, "создал игру: лобби, а не гонка")
 		main.set_ready(true)

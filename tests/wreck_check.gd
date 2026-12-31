@@ -12,7 +12,7 @@ func _initialize() -> void:
 		var c := Car.new()
 		c.track = track
 		c.driver = Car.Driver.BOT
-		c.model = Specs.ORDER[k % 5]
+		c.model = Specs.ORDER[k * 4 % Specs.ORDER.size()]
 		c.bot_side = (k % 4 - 1.5) * 4.0
 		c.transform = track.pose(k * track.n / 10, c.bot_side, 0.62)
 		c.idx = k * track.n / 10

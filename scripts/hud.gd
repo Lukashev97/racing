@@ -49,6 +49,7 @@ var _note: Label
 var _agreed: Button
 var _car_title: Label
 var _car_note: Label
+var _car_lock: Label  # как открыть машину
 var _car_author: Label
 var _car_bars := {}
 var _campaign: Control
@@ -389,12 +390,14 @@ func _build_garage() -> void:
 	card.add_child(box)
 	var row := HBoxContainer.new()
 	box.add_child(row)
-	# Машины в ряду стоят номером справа налево.
-	_arrow(row, "◀", 1)
+	_arrow(row, "◀", -1)
 	_car_title = _label(row, 36, Control.PRESET_TOP_LEFT, Vector2.ZERO)
 	_car_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_arrow(row, "▶", -1)
+	_arrow(row, "▶", 1)
 	_car_note = _label(box, 20, Control.PRESET_TOP_LEFT, Vector2.ZERO)
+	_car_note.add_theme_color_override("font_color", Color(0.9, 0.92, 0.95))
+	_car_lock = _label(box, 20, Control.PRESET_TOP_LEFT, Vector2.ZERO)
+	_car_lock.add_theme_color_override("font_color", YELLOW)
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 16)
@@ -435,12 +438,26 @@ func show_car(model: String) -> void:
 	var s: Dictionary = Specs.CARS[model]
 	_car_title.text = s.title
 	_car_note.text = s.note
+	_car_lock.text = _lock_text(model)
 	_car_author.text = tr("Модель: %s, Sketchfab, CC BY 4.0, изменена") % s.author
-	var values := {"Скорость": [s.top, 0.95, 1.06], "Разгон": [s.accel, 0.75, 1.2], "Управление": [s.grip, 0.8, 1.22],
-		"Занос": [s.drift * s.angle * s.charge, 0.4, 2.5], "Тормоза": [s.brake, 0.75, 1.28], "Масса": [s.mass, 0.8, 1.18]}
+	var values := {"Скорость": [s.top, 0.84, 1.05], "Разгон": [s.accel, 0.7, 1.15], "Управление": [s.grip, 0.8, 1.22],
+		"Занос": [s.drift * s.angle * s.charge, 0.4, 2.5], "Тормоза": [s.brake, 0.75, 1.28], "Масса": [s.mass, 0.72, 1.25]}
 	for title: String in values:
 		var v: Array = values[title]
 		_car_bars[title].value = clampf((v[0] - v[1]) / (v[2] - v[1]), 0.08, 1.0)
+
+
+func _lock_text(model: String) -> String:
+	if Campaign.has(model):
+		return ""
+	var ch := Specs.rank(model)
+	var k := Specs.ORDER.find(model) % Specs.CLASS
+	var title := tr(Campaign.CHAPTERS[ch].TITLE)
+	if k == 0:
+		return tr("Закрыта. Откроется вместе с главой «%s»") % title
+	if k == Specs.CLASS - 1:
+		return tr("Закрыта. Победите босса главы «%s»") % title
+	return tr("Закрыта. Нужно звёзд в заездах 1-5 главы «%s»: %d, сейчас %d") % [title, Campaign.CAR_STARS[k - 1], Campaign.total(ch, false)]
 
 
 func _button(box: Control, text: String, action: Callable) -> Button:

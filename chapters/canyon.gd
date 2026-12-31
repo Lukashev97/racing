@@ -4,7 +4,7 @@ extends RefCounted
 
 const ID := "canyon"  # под этим именем хранятся звёзды, менять нельзя
 const TITLE := "Каньон"
-const PRIZE := "p72"  # машина босса и награда за победу над ним
+const PRIZE := "sls"  # машина босса и награда за победу над ним
 const GRIP := 1.0  # сцепление с дорогой вне заноса
 const NIGHT := false  # фары у машин
 const ROAD := "res://shaders/road.gdshader"
@@ -39,8 +39,8 @@ const EVENTS := [
 	{title = "Без ошибок", mode = "race", laps = 3, rivals = [0, 1, 2, 3], power = 0.01, anger = 1.3,
 		about = "Гонка на три круга. Соперники быстрее и злее",
 		goals = [["place", 3, "Приехать в тройке"], ["place", 1, "Победить"], ["clean", 0, "Ни разу не разбиться"]]},
-	{title = "Дуэль со Штормом", mode = "race", laps = 3, rivals = [3], power = 0.02, anger = 1.5, boss = true,
-		about = "Один на один, три круга. Победите, и его De Tomaso P72 ваша",
+	{title = "Дуэль со Штормом", mode = "race", laps = 3, rivals = [3], power = -0.02, anger = 1.5, boss = true,
+		about = "Один на один, три круга. Победите, и его Mercedes SLS AMG ваш",
 		goals = [["place", 1, "Победить Шторма"], ["knocks", 1, "Сбить Шторма"], ["clean", 0, "Ни разу не разбиться"]]},
 ]
 
@@ -57,7 +57,7 @@ const EN := {
 	"Без ошибок": "No mistakes",
 	"Гонка на три круга. Соперники быстрее и злее": "A three-lap race. Rivals are faster and meaner",
 	"Дуэль со Штормом": "Duel with Storm",
-	"Один на один, три круга. Победите, и его De Tomaso P72 ваша": "One on one, three laps. Win and the De Tomaso P72 is yours",
+	"Один на один, три круга. Победите, и его Mercedes SLS AMG ваш": "One on one, three laps. Win and his Mercedes SLS AMG is yours",
 	"Приехать в тройке": "Finish in the top three",
 	"Победить": "Win",
 	"Проехать 1000 м в заносе": "Drift for 1000 m",

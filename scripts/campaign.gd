@@ -1,5 +1,5 @@
 extends RefCounted
-## Кампания: главы, звёзды и машины, отобранные у боссов.
+## Кампания: главы, звёзды и открытые за них машины.
 ## Без class_name по той же причине, что и lang.gd.
 
 # Новая глава: файл в chapters/ по образцу canyon.gd и строка здесь.
@@ -11,6 +11,7 @@ const CHAPTERS: Array[GDScript] = [
 ]
 const FILE := "user://campaign.cfg"
 const BOSS_STARS := 9  # столько звёзд из 15 открывают босса
+const CAR_STARS: Array[int] = [3, 7, 11]  # столько звёзд из 15 открывают вторую, третью и четвёртую машину главы
 const EVENTS := 6  # заездов в главе, последний с боссом
 
 static var everything := false  # запуск с --open: всё открыто, чтобы посмотреть
@@ -69,6 +70,16 @@ static func beaten(ch: int) -> bool:
 	return masks(ch)[EVENTS - 1] & 1
 
 
-## Машины, на которых можно ехать в кампании.
+## Открытые машины, одни и те же во всех режимах. Первая в главе открывается вместе с главой,
+## три за звёзды, последняя за победу над боссом.
 static func owned() -> Array:
-	return ["w1"] + range(CHAPTERS.size()).filter(beaten).map(func(c: int) -> String: return CHAPTERS[c].PRIZE)
+	return Specs.ORDER.filter(has)
+
+
+static func has(model: String) -> bool:
+	var k := Specs.ORDER.find(model)
+	var ch := k / Specs.CLASS
+	k %= Specs.CLASS
+	if k == 0 or everything:
+		return chapter_open(ch)
+	return beaten(ch) if k == Specs.CLASS - 1 else total(ch, false) >= CAR_STARS[k - 1]

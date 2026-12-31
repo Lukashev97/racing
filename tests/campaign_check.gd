@@ -30,20 +30,22 @@ func _initialize() -> void:
 	var C: GDScript = main.Campaign
 	var count: int = C.EVENTS
 	main.bot_test = true
-	main.model = "one1"
 
 	main.open_campaign()
 	await wait(0.1)
 	check(range(count).filter(func(k: int) -> bool: return C.is_open(0, k)) == [0], "сначала открыт только первый заезд")
-	check(main.model == "w1", "в кампании едем на своей машине")
+	check(C.owned() == ["rx7"] and main.model == "rx7", "сначала открыта одна машина")
 	main.hud.car_step.emit(1)
-	check(main.model == "w1", "чужую машину выбрать нельзя")
+	check(main._shown == "nsx" and main.model == "rx7" and "3" in main.hud._car_lock.text, "закрытую видно, но не выбрать: %s" % main.hud._car_lock.text)
+	main.hud.car_step.emit(-2)
+	check(main._shown == "one1" and main.model == "rx7", "по кругу до последней машины")
 	main.play_event(count - 1)
 	check(main.me == null, "закрытый заезд не запускается")
 	var box: Control = main.hud._events[0].get_parent()
 	check(box.size.y <= root.get_visible_rect().size.y, "экран кампании помещается на 16:9: %d" % box.size.y)
 
 	await go(0)
+	check(main.me.model == "rx7" and main.cars.values().map(func(c: Car) -> int: return Specs.rank(c.model)) == [0, 0, 0, 0, 0], "едем на своей, соперники того же класса")
 	main.me.travel = 2 * main.track.length
 	await wait(0.1)
 	check(main._place(1) == 1 and C.masks(0)[0] == 3 and C.is_open(0, 1) and not C.is_open(0, 2), "победа в гонке: две звезды из трёх, открыт второй заезд")
@@ -57,6 +59,7 @@ func _initialize() -> void:
 	main.me.travel = 2 * main.track.length
 	await wait(0.1)
 	check(C.masks(0)[0] == 7, "недостающая звезда добавилась, прежние не пропали")
+	check(C.owned() == ["rx7", "nsx"] and "NSX" in main.hint, "третья звезда открыла вторую машину: %s" % main.hint)
 
 	C._masks[0][1] = 1
 	await go(2)
@@ -98,18 +101,19 @@ func _initialize() -> void:
 	C._masks[0][1] = 7
 	check(C.is_open(0, 5), "босс открыт: звёзд %d" % C.total(0, false))
 	await go(5)
-	check(main.cars.size() == 2 and main.cars[-4].model == "p72", "дуэль: только Шторм на своей P72")
+	check(main.cars.size() == 2 and main.cars[-4].model == "sls", "дуэль: только Шторм на своём SLS")
 	main.me.travel = 3 * main.track.length
 	await wait(0.1)
-	check(C.owned() == ["w1", "p72"] and "P72" in main.hint, "босс побеждён, машина ваша")
+	check("sls" in C.owned() and "r35" in C.owned() and not "mustang" in C.owned() and "SLS" in main.hint and "R35" in main.hint, "босс побеждён: %s" % main.hint)
 	main.open_campaign()
-	main.hud.car_step.emit(1)
-	check(main.model == "p72", "P72 можно выбрать в кампании")
+	main.hud.car_step.emit(Specs.ORDER.find("sls") - Specs.ORDER.find(main._shown))
+	check(main.model == "sls" and main.hud._car_lock.text.is_empty(), "SLS можно выбрать")
 	main.to_menu()
-	check(main.model == "one1" and not main.campaign and main.hud._main.visible, "в главном меню вернулась своя машина")
+	check(main.model == "sls" and not main.campaign and main.hud._main.visible, "в главном меню та же машина")
 	main.play_solo()
 	check(main.track.chapter.ID == "canyon", "обычная гонка идёт в каньоне")
 	check(main.event.is_empty() and main.cars.size() == 5 and main._laps() == 3 and main._goals().is_empty(), "обычная гонка прежняя")
+	check(main.cars.values().all(func(c: Car) -> bool: return Specs.rank(c.model) == 0) and main.cars.values().map(func(c: Car) -> String: return c.model).count("sls") == 1, "соперники под класс игрока, машины не повторяются")
 
 	C._masks[0][5] = 0
 	main.open_campaign()
@@ -126,13 +130,14 @@ func _initialize() -> void:
 	check(main.cars.size() == 2 and main.cars[-3].model == "revuelto", "дуэль: только Гром на своём Revuelto")
 	main.me.travel = 3 * main.track.length
 	await wait(0.1)
-	check(C.owned() == ["w1", "p72", "revuelto"] and "Revuelto" in main.hint and C.masks(0)[5] == 1, "Гром побеждён, машина ваша, первая глава не тронута")
+	check("revuelto" in C.owned() and "countach" in C.owned() and "Revuelto" in main.hint and C.masks(0)[5] == 1, "Гром побеждён, машина ваша, первая глава не тронута")
 	main.open_campaign()
 	main.hud.chapter_step.emit(-1)
 	check(main.chapter == 0 and main.track.chapter.ID == "canyon", "вернулись к первой главе")
 	main.to_menu()
 	C._masks = range(C.CHAPTERS.size()).map(func(_c: int) -> Array: return [7, 7, 7, 7, 7, 1])
-	check(C.owned().size() == 5 and C.owned().all(func(m: String) -> bool: return m in Specs.ORDER and C.owned().count(m) == 1), "четыре босса побеждены, все пять машин ваши: %s" % [C.owned()])
+	check(C.owned() == Specs.ORDER, "вся кампания пройдена, открыты все %d машин" % C.owned().size())
+	check(range(C.CHAPTERS.size()).all(func(c: int) -> bool: return C.CHAPTERS[c].PRIZE == Specs.ORDER[(c + 1) * Specs.CLASS - 1]), "машина босса последняя в своём классе")
 	for ch: int in C.CHAPTERS.size():
 		main.chapter = ch
 		main.open_campaign()

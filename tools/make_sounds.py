@@ -52,6 +52,21 @@ ENGINES = {
     "p1": dict(size=.86, rough=.16, air=.42, drive=2.6, bright=9000, whine=[(31.3, .09), (33.9, .05)]),
     "revuelto": dict(cylinders=12, size=.72, rough=.12, air=.14, drive=1.0, bright=11000),
     "p72": dict(bank=.55, size=1.12, rough=.3, air=.18, drive=1.4, bright=6000, whine=[(10.6, .2), (21.2, .13), (31.8, .06)]),
+    "rx7": dict(cylinders=4, size=.7, rough=.2, air=.3, drive=3.0, bright=8000, whine=[(28.3, .06)]),
+    "nsx": dict(cylinders=6, size=.8, rough=.12, air=.16, bright=10000),
+    "p930": dict(cylinders=6, size=1.05, rough=.3, air=.4, drive=1.6, bright=5500, whine=[(26.3, .06)]),
+    "r34": dict(cylinders=6, size=.95, rough=.16, air=.25, drive=2.0, bright=7500, whine=[(29.7, .08)]),
+    "sls": dict(bank=.5, size=1.2, rough=.25, air=.12, drive=2.2),
+    "r35": dict(cylinders=6, size=1.1, rough=.2, air=.3, drive=1.9, bright=6000, whine=[(22.1, .07), (24.9, .04)]),
+    "mustang": dict(bank=.62, size=1.4, rough=.34, air=.14, drive=1.5, bright=4500),
+    "r8": dict(cylinders=10, size=.85, rough=.14, air=.16, drive=1.4, bright=9000),
+    "gallardo": dict(cylinders=10, size=.75, rough=.2, air=.2, drive=1.9, bright=10500),
+    "countach": dict(cylinders=12, size=.8, rough=.16, air=.16, drive=1.5, bright=9500, whine=[(44.1, .03)]),
+    "sesto": dict(cylinders=10, size=.68, rough=.22, air=.24, drive=2.6, bright=11500),
+    "b1": dict(cylinders=6, size=.9, rough=.24, air=.36, drive=2.2, bright=7000, whine=[(33.1, .07)]),
+    "cc850": dict(bank=.36, size=1.2, rough=.24, air=.2, drive=2.0, bright=5800, whine=[(21.9, .06)]),
+    "gemera": dict(cylinders=3, size=1.1, rough=.18, air=.3, drive=2.2, bright=6000, whine=[(19.3, .07), (48.7, .05)]),
+    "chiron": dict(cylinders=16, size=1.3, rough=.2, air=.34, drive=1.6, bright=5000, whine=[(18.7, .05), (20.9, .04)]),
 }
 LAYERS = (("low", 2500), ("mid", 5000), ("high", 8000))
 

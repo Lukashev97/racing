@@ -64,11 +64,10 @@ func _initialize() -> void:
 	var ev := InputEventAction.new()
 	ev.action = "ui_right"
 	ev.pressed = true
-	var before: String = main.model
 	Input.parse_input_event(ev)
 	await process_frame
 	await process_frame
-	check(main.model != before and main.hud._first.has_focus(), "вправо в меню меняет машину, а не прыгает на флаг")
+	check(main._shown == Specs.ORDER[1] and main.hud._first.has_focus(), "вправо в меню меняет машину, а не прыгает на флаг")
 	root.size = Vector2i(1920, 1080)
 	var updater: Node = main.hud._main.find_children("*", "HTTPRequest", true, false)[0].get_parent()
 	updater._found = {version = "0.0.0", notes = "Русский текст. ".repeat(14) + "\n\n" + "English text. ".repeat(14)}

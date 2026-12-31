@@ -13,9 +13,8 @@ const HUNT_NITRO := 0.06
 const MAX_PIXELS := 3.0e6  # больше точек 3D не рисуем, остальное дотягивает масштабирование
 const FAST_PIXELS := 1.3e6
 const COUNTDOWN := 3.5
-const SPARE := "w1"  # когда машин не хватает на всех, повторяем эту: её кузов можно перекрасить
 const PLAYER_BLUE := Color(0.05, 0.35, 0.9)
-const SPARE_COLOR := Color(0.75, 0.78, 0.82)
+const PLAYER_ORANGE := Color(0.95, 0.4, 0.05)
 # Соперники: имя, сила, полоса, агрессия. Машины им достаются из тех, что не взяли игроки.
 # Их id отрицательные, считает их хост.
 const BOTS := [
@@ -57,7 +56,8 @@ var port := 7777  # запуск с --port=: проверки не мешают 
 var fake_lag := 0.0  # запуск с --lag=80: искусственная задержка приёма, мс
 var _tick := 0
 var _online := false
-var model := "w1"  # машина этого игрока
+var model := Specs.ORDER[0]  # машина этого игрока
+var _shown := ""  # машина на экране меню, может быть ещё закрыта
 var _picks := {}  # id игрока -> машина
 var _agreed := {}  # id игрока -> нажал «Готов»
 var lobby := false  # выбираем машины перед гонкой по сети
@@ -73,12 +73,12 @@ var _gone := []  # строки таблицы для выбывших
 var _end_place := 0  # место, на котором закончился «На вылет»
 var _awarded := false
 var _turbo_was := 0.0
-var _free_model := "w1"  # машина для обычных гонок, пока открыта кампания
 var _menu_x := 0.0
 var _engine := AudioStreamPlayer.new()  # мотор в меню
 var _rev_tween: Tween
 var _garage := []  # модели держим загруженными, иначе старт гонки подвисает
 var _parade := Node3D.new()  # машины на экране меню
+var _shade := StandardMaterial3D.new()  # тень на закрытых машинах
 
 
 func _ready() -> void:
@@ -135,6 +135,9 @@ func _ready() -> void:
 	mp.auth_callback = _check_version
 	mp.peer_authenticating.connect(func(id: int) -> void: mp.send_auth(id, _version().to_utf8_buffer()))
 	add_child(_parade)
+	_shade.albedo_color = Color(0, 0, 0, 0.8)
+	_shade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_shade.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_read_args()
 	_show_parade()
 
@@ -175,14 +178,37 @@ func _show_parade() -> void:
 		var c: Node3D = _garage[k].instantiate()
 		_parade.add_child(c)
 		c.transform = _stand(k)
+	_dress_parade()
 
 
 ## Место машины в ряду. Все стоят под одним углом, а выбранная выезжает прямо вперёд:
-## так машины не задевают друг друга ни стоя, ни на ходу. Ряд умещается между стенами.
+## так машины не задевают друг друга ни стоя, ни на ходу. В ряду один класс, он умещается между стенами.
 func _stand(k: int) -> Transform3D:
 	var turn := Basis(Vector3.UP, -0.55)
-	var ahead := 2.8 if Specs.ORDER[k] == model else 0.0
-	return Transform3D(turn, Vector3((k - (Specs.ORDER.size() - 1) / 2.0) * 3.2 - 0.6, 0, 0) + turn * Vector3.FORWARD * ahead)
+	var ahead := 2.8 if Specs.ORDER[k] == _shown else 0.0
+	return Transform3D(turn, Vector3(((Specs.CLASS - 1) / 2.0 - k % Specs.CLASS) * 3.2 - 0.6, 0, 0) + turn * Vector3.FORWARD * ahead)
+
+
+## Показать машину в меню. Открытую заодно и выбираем.
+func _show_car(m: String) -> void:
+	_shown = m
+	if Campaign.has(m):
+		model = m
+	hud.show_car(m)
+	_dress_parade()
+
+
+## В ряду стоит класс выбранной машины, закрытые затемнены.
+func _dress_parade() -> void:
+	for n in _parade.get_child_count():
+		var m := Specs.ORDER[n]
+		var c: Node3D = _parade.get_child(n)
+		var here := Specs.rank(m) == Specs.rank(_shown)
+		if here and not c.visible:
+			c.transform = _stand(n)
+		c.visible = here
+		for part: MeshInstance3D in c.find_children("*", "MeshInstance3D", true, false):
+			part.material_overlay = null if Campaign.has(m) else _shade
 
 
 func _menu_view() -> void:
@@ -194,7 +220,7 @@ func _menu_view() -> void:
 ## Камера меню плавно переезжает к выбранной машине.
 func _aim_menu(k: float) -> void:
 	var at := track.pose(0, 0.0, 0.0)
-	var x := _stand(Specs.ORDER.find(model)).origin.x
+	var x := _stand(Specs.ORDER.find(_shown)).origin.x
 	_menu_x = lerpf(_menu_x, x, k)
 	cam.global_position = at * Vector3(_menu_x - 0.6, 1.7, -9.6)
 	cam.look_at(at * Vector3(_menu_x + 3.1, 0.5, 0))
@@ -207,10 +233,10 @@ func _aim_menu(k: float) -> void:
 func _rev() -> void:
 	if _rev_tween:
 		_rev_tween.kill()
-	_engine.stream = load("res://sounds/engine_mid_%s.wav" % model)
+	_engine.stream = load("res://sounds/engine_mid_%s.wav" % _shown)
 	_engine.stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	_engine.stream.loop_end = roundi(_engine.stream.get_length() * _engine.stream.mix_rate)
-	_engine.volume_db = -11.0 + Specs.CARS[model].loud
+	_engine.volume_db = -11.0 + Specs.CARS[_shown].loud
 	_engine.pitch_scale = 0.35
 	_engine.play()
 	_rev_tween = create_tween()
@@ -225,14 +251,15 @@ func _setup_garage() -> void:
 	var file := ConfigFile.new()
 	file.load(settings_file)
 	var saved := str(file.get_value("car", "model", model))
-	model = saved if saved in Specs.CARS else model
-	hud.show_car(model)
+	_show_car(saved if saved in Campaign.owned() else model)
 	hud.car_step.connect(func(step: int) -> void:
-		var cars_here := Specs.ORDER.filter(func(m: String) -> bool: return not campaign or m in Campaign.owned())
-		model = cars_here[posmod(cars_here.find(model) + step, cars_here.size())]
-		hud.show_car(model)
+		var was := model
+		var old := Specs.rank(_shown)
+		_show_car(Specs.ORDER[posmod(Specs.ORDER.find(_shown) + step, Specs.ORDER.size())])
+		if Specs.rank(_shown) != old:
+			_aim_menu(1.0)  # другой ряд: камере ехать неоткуда
 		_rev()
-		if campaign:
+		if model == was:
 			return
 		file.load(settings_file)
 		file.set_value("car", "model", model)
@@ -261,7 +288,7 @@ func set_language(locale: String) -> void:
 	locale = "en" if locale == "en" else "ru"
 	preload("res://scripts/lang.gd").use(locale)
 	hud.show_language(locale)
-	hud.show_car(model)
+	hud.show_car(_shown if _shown else model)
 	hud.status.text = ""
 
 
@@ -360,15 +387,10 @@ func play_solo() -> void:
 	_start([1])
 
 
-## Экран заездов. На время кампании доступны только свои машины.
+## Экран заездов.
 func open_campaign() -> void:
 	_close_net()
-	if not campaign:
-		campaign = true
-		_free_model = model
-		if not model in Campaign.owned():
-			model = "w1"
-		hud.show_car(model)
+	campaign = true
 	_clear_cars()
 	go_to(chapter)
 	_show_menu()
@@ -387,10 +409,7 @@ func play_event(id: int) -> void:
 
 func _leave_campaign() -> void:
 	event = {}
-	if campaign:
-		campaign = false
-		model = _free_model
-		hud.show_car(model)
+	campaign = false
 	_clear_cars()
 	go_to(0)
 
@@ -432,6 +451,7 @@ func to_menu(message := "") -> void:
 
 func _show_menu() -> void:
 	_clear_cars()
+	_show_car(model)  # закрытую только рассматривали
 	_menu_view()
 	hud.race.hide()
 	hud.menu.show()
@@ -506,7 +526,7 @@ func set_ready(on: bool) -> void:
 @rpc("any_peer", "reliable", "call_local")
 func seat(car: String, is_set: bool) -> void:
 	var id := multiplayer.get_remote_sender_id()
-	_picks[id] = car if car in Specs.CARS else SPARE
+	_picks[id] = car if car in Specs.CARS else Specs.ORDER[0]
 	_agreed[id] = is_set
 	_show_seats()
 	var players := [1]
@@ -568,13 +588,18 @@ func _start(players: Array) -> void:
 	_picks[1] = model
 	var ids := _grid(players)
 	var taken := players.map(func(id: int) -> String: return _picks[id])
+	# Соперники на машинах класса главы, вне кампании класса самого медленного игрока. Не хватило: из соседнего.
+	var rank: int = chapter if campaign else taken.map(Specs.rank).min()
 	var free := Specs.ORDER.filter(func(m: String) -> bool: return not m in taken)
+	free.sort_custom(func(a: String, b: String) -> bool:
+		var far := absi(Specs.rank(a) - rank) - absi(Specs.rank(b) - rank)
+		return far < 0 or far == 0 and Specs.ORDER.find(a) < Specs.ORDER.find(b))
 	var models := ids.map(func(id: int) -> String:
 		if id > 0:
 			return _picks[id]
 		if event.has("boss"):
 			return track.chapter.PRIZE
-		return SPARE if free.is_empty() else free.pop_front())
+		return free.pop_front())
 	start_race.rpc(ids, models)
 
 
@@ -598,8 +623,8 @@ func start_race(ids: Array, models: Array) -> void:
 		car.pickups = pickups
 		car.model = models[k]
 		car.color = Specs.CARS[car.model].color
-		if models.find(car.model) != k and ids[k] < 0 or models.count(car.model) > 1 and ids[k] > 1:
-			car.color = SPARE_COLOR if ids[k] < 0 else PLAYER_BLUE
+		if models.count(car.model) > 1 and ids[k] > 1:  # одинаковые машины: другу другой цвет
+			car.color = PLAYER_ORANGE if car.color.b > car.color.r else PLAYER_BLUE
 			car.paint = car.color
 		if ids[k] < 0:
 			var b: Array = BOTS[-1 - ids[k]]
@@ -837,13 +862,14 @@ func _stop_event() -> void:
 
 func _award() -> void:
 	_awarded = true
-	var had := Campaign.beaten(chapter)
+	var had := Campaign.owned()
 	var mask := 0
 	for k in 3:
 		mask |= int(_goal_state(event.goals[k]) > 0) << k
 	Campaign.add(chapter, event_id, mask)
-	if Campaign.beaten(chapter) and not had:
-		hint = tr("%s теперь ваша!") % Specs.CARS[track.chapter.PRIZE].title
+	var fresh := Campaign.owned().filter(func(m: String) -> bool: return not m in had)
+	if fresh:
+		hint = tr("Открыто: %s") % ", ".join(fresh.map(func(m: String) -> String: return Specs.CARS[m].title))
 
 
 ## 1 выполнена, 0 ещё нет, -1 уже не выйдет.
@@ -1031,7 +1057,7 @@ func _board() -> String:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if me == null and (e.is_action_pressed("ui_left", true) or e.is_action_pressed("ui_right", true)):
-		hud.car_step.emit(1 if e.is_action("ui_left") else -1)
+		hud.car_step.emit(-1 if e.is_action("ui_left") else 1)
 	elif e.is_action_pressed("fullscreen"):
 		set_fullscreen(not _is_full())
 	elif e.is_action_pressed("mute"):
